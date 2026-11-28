@@ -663,6 +663,7 @@ internal static partial class Program
                 CheckBox filledRectangle = view.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "FilledRectangleMode");
                 Check(filledRectangle.IsChecked != true, "Filled rectangle was not initially off.");
                 filledRectangle.IsChecked = true;
+                rectangleMode.IsChecked = true;
                 brushPointer = new Pointer(29, PointerType.Mouse, true);
                 var filledPress = new PointerPressedEventArgs(brushTarget, brushPointer, window, start, 0,
                     new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
@@ -686,6 +687,35 @@ internal static partial class Program
                 Check(editor.IsCurrentDocumentState(state), "Undo did not restore the filled rectangle source.");
                 editor.Redo();
                 Check(editor.CapturePngSnapshot().Bytes.SequenceEqual(filledPaint), "Redo did not restore the filled rectangle.");
+                editor.Undo();
+                CheckBox ellipseMode = view.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "EllipseMode");
+                ellipseMode.IsChecked = true;
+                Check(editor.SelectedTool == ImageEditorTool.Ellipse && rectangleMode.IsChecked != true,
+                    "The ellipse tool was not selected exclusively.");
+                brushPointer = new Pointer(30, PointerType.Mouse, true);
+                var ellipsePress = new PointerPressedEventArgs(brushTarget, brushPointer, window, start, 0,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+                    KeyModifiers.None, 1)
+                { RoutedEvent = InputElement.PointerPressedEvent };
+                ((Interactive)brushTarget).RaiseEvent(ellipsePress);
+                surface.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, surface, brushPointer, window, rectangleEnd, 0,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.None));
+                Check(ellipsePress.Handled && linePreview.HasPreview && editor.IsCurrentDocumentState(state) &&
+                    editor.CapturePngSnapshot().Bytes.SequenceEqual(beforeSampling), "Ellipse preview changed the image.");
+                surface.RaiseEvent(new PointerReleasedEventArgs(surface, brushPointer, window, rectangleEnd, 0,
+                    new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased),
+                    KeyModifiers.None, MouseButton.Left)
+                { RoutedEvent = InputElement.PointerReleasedEvent });
+                byte[] ellipsePaint = editor.CapturePngSnapshot().Bytes;
+                using (var stream = new MemoryStream(ellipsePaint))
+                using (var decoded = new Bitmap(stream))
+                    Check(SnapshotPixel(decoded, 4, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }) &&
+                        SnapshotPixel(decoded, 6, 6).SequenceEqual(new byte[] { 0, 255, 0, 255 }),
+                        "Filled ellipse geometry was incorrect.");
+                editor.Undo();
+                Check(editor.IsCurrentDocumentState(state), "Undo did not restore the ellipse source.");
+                editor.Redo();
+                Check(editor.CapturePngSnapshot().Bytes.SequenceEqual(ellipsePaint), "Redo did not restore the ellipse.");
                 editor.Undo();
                 filledRectangle.IsChecked = false;
                 sizeInput.SetCurrentValue(TextBox.TextProperty, "1");
