@@ -2936,7 +2936,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                     VersionControlStatus = status;
                 }
             }
-            catch (VersionControlClientNotFoundException exception)
+            catch (Exception exception) when (exception is VersionControlClientNotFoundException or VersionControlStatusException)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (version == Interlocked.Read(ref _workspaceOpenVersion) && ReferenceEquals(workspace, Workspace))

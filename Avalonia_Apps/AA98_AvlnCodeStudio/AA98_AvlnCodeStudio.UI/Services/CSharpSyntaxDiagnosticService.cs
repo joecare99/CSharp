@@ -39,6 +39,7 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
     private readonly Dictionary<string, string[]> _projectTargetFrameworks = new(WorkspacePathIdentity.Comparer);
     private readonly SemaphoreSlim _workspaceGate = new(1, 1);
     internal Func<CancellationToken, Task>? BeforeAxamlCompilationAsync { get; set; }
+    internal Action? BeforeBindingSnapshotEvaluation { get; set; }
     private static readonly object MsBuildLocatorLock = new();
     private static bool _msBuildLocatorRegistered;
 
@@ -642,17 +643,22 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
         await _workspaceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            ProjectContext context = await GetProjectContextAsync(projectPath, cancellationToken).ConfigureAwait(false);
-            Microsoft.CodeAnalysis.Project project = context.Workspace.CurrentSolution.GetProject(context.ProjectId)
-                ?? throw new InvalidDataException("The C# project snapshot is unavailable.");
-            BindingSemanticDiskSnapshot snapshot =
-                await BindingSemanticDiskSnapshot.CaptureAsync(project, openDocuments, cancellationToken).ConfigureAwait(false);
-            if (!snapshot.IsCurrent())
+            return await Task.Run(async () =>
             {
-                throw new InvalidDataException("The saved C# project changed while its semantic snapshot was captured.");
-            }
+                ProjectContext context = await GetProjectContextAsync(projectPath, cancellationToken).ConfigureAwait(false);
+                Microsoft.CodeAnalysis.Project project = context.Workspace.CurrentSolution.GetProject(context.ProjectId)
+                    ?? throw new InvalidDataException("The C# project snapshot is unavailable.");
+                BindingSemanticDiskSnapshot snapshot =
+                    await BindingSemanticDiskSnapshot.CaptureAsync(
+                        project, openDocuments, cancellationToken, BeforeBindingSnapshotEvaluation).ConfigureAwait(false);
+                if (!snapshot.IsCurrent())
+                {
+                    throw new InvalidDataException("The saved C# project changed while its semantic snapshot was captured.");
+                }
 
-            return snapshot;
+                cancellationToken.ThrowIfCancellationRequested();
+                return snapshot;
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch (System.Security.SecurityException exception)
         {

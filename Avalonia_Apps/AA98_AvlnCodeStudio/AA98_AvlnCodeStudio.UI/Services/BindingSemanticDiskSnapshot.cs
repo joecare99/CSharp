@@ -30,7 +30,8 @@ internal sealed class BindingSemanticDiskSnapshot
     internal static async Task<BindingSemanticDiskSnapshot> CaptureAsync(
         Microsoft.CodeAnalysis.Project root,
         IReadOnlyDictionary<string, string> overlays,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action? beforeEvaluation = null)
     {
         Dictionary<string, byte[]> files = new(WorkspacePathIdentity.Comparer);
         Dictionary<string, ProjectInputs> projects = new(WorkspacePathIdentity.Comparer);
@@ -47,6 +48,7 @@ internal sealed class BindingSemanticDiskSnapshot
             Microsoft.CodeAnalysis.Project project = root.Solution.GetProject(id)
                 ?? throw new InvalidDataException("A referenced C# project is unavailable.");
             string projectPath = Normalize(project.FilePath);
+            beforeEvaluation?.Invoke();
             byte[] projectHash = Hash(projectPath);
             HashSet<string> documents = new(WorkspacePathIdentity.Comparer);
             foreach (Document document in project.Documents)
