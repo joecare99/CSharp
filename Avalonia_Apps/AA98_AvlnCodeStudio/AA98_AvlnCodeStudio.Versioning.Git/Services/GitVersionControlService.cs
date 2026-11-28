@@ -101,9 +101,10 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
             .RunAsync(repositoryRootPath, "status --porcelain=v1 -z --ignored", cancellationToken)
             .ConfigureAwait(false);
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (porcelainResult.ExitCode != 0)
         {
-            return status;
+            throw new VersionControlStatusException("Git status failed; the working tree state is unavailable.");
         }
 
         foreach (VersionControlChangeSummary change in ParseNullDelimitedChanges(porcelainResult.StandardOutput))
@@ -111,6 +112,7 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
             status.Changes.Add(change);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         status.HasLocalChanges = status.Changes.Any(static change => !change.IsIgnored);
         return status;
     }
@@ -118,18 +120,28 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
     private static IReadOnlyList<VersionControlChangeSummary> ParseNullDelimitedChanges(string? porcelainOutput)
     {
         List<VersionControlChangeSummary> changes = [];
-        if (string.IsNullOrEmpty(porcelainOutput))
+        if (porcelainOutput is null)
+        {
+            throw InvalidStatusOutput();
+        }
+
+        if (porcelainOutput.Length == 0)
         {
             return changes;
         }
 
+        if (!porcelainOutput.EndsWith('\0'))
+        {
+            throw InvalidStatusOutput();
+        }
+
         string[] fields = porcelainOutput.Split('\0');
-        for (int i = 0; i < fields.Length; i++)
+        for (int i = 0; i < fields.Length - 1; i++)
         {
             string entry = fields[i];
-            if (entry.Length < 4 || entry[2] != ' ')
+            if (entry.Length < 4 || entry[2] != ' ' || !IsValidStatusCode(entry[..2]))
             {
-                continue;
+                throw InvalidStatusOutput();
             }
 
             string statusCode = entry[..2];
@@ -138,9 +150,9 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
             string? previousPath = null;
             if (isRenameOrCopy)
             {
-                if (i + 1 >= fields.Length || fields[i + 1].Length == 0)
+                if (i + 1 >= fields.Length - 1 || fields[i + 1].Length == 0)
                 {
-                    break;
+                    throw InvalidStatusOutput();
                 }
 
                 previousPath = fields[++i];
@@ -157,6 +169,21 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
         }
 
         return changes;
+    }
+
+    private static VersionControlStatusException InvalidStatusOutput()
+        => new("Git status returned invalid or incomplete output; the working tree state is unavailable.");
+
+    private static bool IsValidStatusCode(string code)
+    {
+        if (code is "??" or "!!" or "DD" or "AU" or "UD" or "UA" or "DU" or "AA" or "UU")
+        {
+            return true;
+        }
+
+        return " MTADRC".Contains(code[0], StringComparison.Ordinal)
+            && " MTDRC".Contains(code[1], StringComparison.Ordinal)
+            && code != "  ";
     }
 
     public static IReadOnlyList<VersionControlChangeSummary> ParseChanges(string? porcelainOutput)

@@ -15,6 +15,21 @@ Untracked files are added but not staged; ignored entries are unknown and
 ignored. `HasLocalChanges` excludes ignored entries. Git may collapse
 untracked or ignored directories according to its status defaults.
 
+When change enumeration is requested and repository discovery succeeds, a
+nonzero status exit or malformed NUL-delimited output raises
+`VersionControlStatusException` rather than returning a clean snapshot. This
+includes incomplete rename/copy pairs, missing terminators, empty records and
+unknown status codes. The message does not include Git stderr or paths, which
+may contain secrets. Cancellation remains cancellation. An empty successful
+output is a valid clean status. The workbench keeps the workspace available,
+shows the status error, and clears it on a later successful inspection or
+provider change; obsolete results do not replace a newer workspace.
+
+The protocol cannot detect truncation exactly at a complete record boundary,
+or a client that incorrectly returns success with empty output. Repository
+discovery and branch failures retain their existing behavior; requests with
+`IncludeChanges = false` intentionally do not inspect local changes.
+
 The public legacy `ParseChanges` method accepts the original line-oriented
 porcelain format for compatibility, but does not decode Git's quoted paths;
 the live adapter uses the NUL-delimited parser instead. Git stdout is decoded
@@ -44,10 +59,15 @@ for isolated runs disable system/global Git configuration in the test process.
 `GitVersionControlServiceTests`,
 `GitCommandRunnerTests` and `WorkspaceVersionControlServiceTests` cover the
 mapping, process lifecycle and adapter selection separately.
+The status tests also inject command failures, malformed and truncated records,
+conflicts, copy records and cancellation. The real-repository path test corrupts
+only its disposable repository's index to exercise an actual Git status failure.
+Workbench regressions check the displayed error, editor usability, recovery,
+provider changes, cancellation and an obsolete failure arriving after a newer
+workspace has opened.
 
 Verified with .NET 10 and Git 2.43.0 on Windows and Git 2.53.0 on Linux
-(WSL workspace filesystem): all 14 Git/Workspace tests passed, including both
-real-repository tests. The Linux run used a focused test graph linking the
-same test and workspace-selection sources; the Windows run used the existing
-test project with previously built unrelated references. Targeted whitespace
-format verification passed. Existing dependency/platform warnings remain.
+(WSL workspace filesystem): 46 focused Git, workspace and workbench tests
+passed on each platform using separately isolated test-project build graphs.
+Targeted whitespace format verification passed. Existing dependency and
+platform/nullability warnings in unrelated projects remain.
