@@ -5,6 +5,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using AvaloniaEdit;
+using AvaloniaEdit.Editing;
+using AA98_AvlnCodeStudio.Editor.Services;
 using Code.Navigation;
 using System;
 
@@ -132,6 +134,34 @@ public partial class EditorTextArea : UserControl
 
         document.Replace(start, length, text);
         _editor.CaretOffset = caretOffset;
+        _editor.Focus(NavigationMethod.Unspecified);
+    }
+
+    public void ToggleLineComments()
+    {
+        if (_editor?.Document is not { } document)
+            return;
+
+        int caret = _editor.CaretOffset;
+        int start = _editor.SelectionStart;
+        int end = start + _editor.SelectionLength;
+        int anchor = caret == start ? end : start;
+        var edits = LineCommentToggle.Plan(document.Text, anchor, caret);
+        if (edits.Count == 0)
+            return;
+
+        int newAnchor = LineCommentToggle.MapOffset(anchor, edits);
+        int newCaret = LineCommentToggle.MapOffset(caret, edits);
+        using (document.RunUpdate())
+        {
+            for (int i = edits.Count - 1; i >= 0; i--)
+            {
+                var edit = edits[i];
+                document.Replace(edit.Offset, edit.Length, edit.Text);
+            }
+        }
+        _editor.TextArea.Selection = Selection.Create(_editor.TextArea, newAnchor, newCaret);
+        _editor.CaretOffset = newCaret;
         _editor.Focus(NavigationMethod.Unspecified);
     }
 

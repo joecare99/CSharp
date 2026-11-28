@@ -406,6 +406,8 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
 
         public string SaveAsCommandText => UiStrings.SaveAsCommandText;
 
+        public string ToggleLineCommentsCommandText => UiStrings.ToggleLineCommentsCommandText;
+
         public string CompleteCommandText => UiStrings.CompleteCommandText;
 
         public string ApplyCompletionCommandText => UiStrings.ApplyCompletionCommandText;
@@ -433,6 +435,18 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         public bool HasAxamlPreview => ActiveEditorTab.Designer?.HasPreview == true && ActiveEditorTab.HasPalette;
 
         public bool CanEditActiveDocument => !ActiveEditorTab.IsDiagnostic;
+
+        [RelayCommand(CanExecute = nameof(CanToggleLineComments))]
+        private void ToggleLineComments()
+        {
+            if (CanToggleLineComments() && ActiveEditorTab.TextView is Controls.EditorTextArea editor)
+                editor.ToggleLineComments();
+        }
+
+        private bool CanToggleLineComments() =>
+            ActiveEditorTab.HasTextEditor
+            && ActiveEditorTab.TextView is Controls.EditorTextArea
+            && string.Equals(Path.GetExtension(ActiveEditorTab.FilePath), ".cs", StringComparison.OrdinalIgnoreCase);
 
         public PropertyEditorViewModel SelectionProperties { get; } = new();
 
@@ -3735,6 +3749,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             OnPropertyChanged(nameof(AxamlDesigner));
             OnPropertyChanged(nameof(HasAxamlPreview));
             OnPropertyChanged(nameof(CanEditActiveDocument));
+            ToggleLineCommentsCommand.NotifyCanExecuteChanged();
             ToggleBreakpointCommand.NotifyCanExecuteChanged();
             DebugDiscoveredTestCaseCommand.NotifyCanExecuteChanged();
             QueueLanguageAnalysis();
@@ -3862,6 +3877,8 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
 
         private void OnActiveTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (e.PropertyName is nameof(EditorTabViewModel.FilePath) or nameof(EditorTabViewModel.HasTextEditor))
+                ToggleLineCommentsCommand.NotifyCanExecuteChanged();
             if (e.PropertyName == nameof(EditorTabViewModel.WindowTitle))
             {
                 OnPropertyChanged(nameof(WindowTitle));

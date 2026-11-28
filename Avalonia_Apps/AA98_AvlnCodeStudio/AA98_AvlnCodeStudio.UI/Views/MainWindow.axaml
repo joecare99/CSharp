@@ -110,6 +110,8 @@
                         <MenuItem Header="Project Settings..." Command="{Binding OpenProjectConfigurationCommand}" />
                     </MenuItem>
                     <MenuItem Header="_Edit">
+                        <MenuItem Header="{Binding ToggleLineCommentsCommandText}" Command="{Binding ToggleLineCommentsCommand}" />
+                        <Separator />
                         <MenuItem Header="{Binding UndoWorkspaceChangeCommandText}" Command="{Binding UndoWorkspaceChangeCommand}" />
                         <MenuItem Header="{Binding RedoWorkspaceChangeCommandText}" Command="{Binding RedoWorkspaceChangeCommand}" />
                         <Separator />

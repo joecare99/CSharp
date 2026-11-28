@@ -1,5 +1,22 @@
 # C# language navigation
 
+## Toggle C# line comments
+
+**Edit → Toggle C# line comments** operates on the active `.cs` text editor.
+Without a selection it uses the caret line; otherwise it includes every touched
+line except a line whose start is exactly the selection end, in either selection
+direction. Blank/whitespace-only lines are unchanged. Each nonblank line uses
+its own indentation (including mixed tabs and spaces). If all such lines start
+with `//` after indentation, one `//` is removed; otherwise `//` is inserted
+on all of them. Existing line endings and the final newline state are preserved.
+
+This is a textual line operation, not C# syntax analysis or a safe refactoring:
+it can change strings, block comments, directives, or other syntax. Selection
+and caret offsets follow the edited text; an offset inside a removed marker
+clamps to its start, and an offset at an insertion moves after the marker.
+One invocation is one editor undo step; a blank-only operation makes no edit.
+No keyboard shortcut is assigned.
+
 Go to Definition uses the current editor text and snapshots of open C# documents
 in the active project's reachable project graph. It does not save those buffers.
 The active file must belong to the uniquely nearest workspace project and be

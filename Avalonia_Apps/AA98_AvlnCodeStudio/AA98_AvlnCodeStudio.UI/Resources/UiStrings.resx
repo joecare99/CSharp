@@ -94,6 +94,9 @@
   <data name="SaveAsCommandText" xml:space="preserve">
     <value>Save As</value>
   </data>
+  <data name="ToggleLineCommentsCommandText" xml:space="preserve">
+    <value>Toggle C# line comments</value>
+  </data>
   <data name="CompleteCommandText" xml:space="preserve">
     <value>Complete (Ctrl+Space)</value>
   </data>
