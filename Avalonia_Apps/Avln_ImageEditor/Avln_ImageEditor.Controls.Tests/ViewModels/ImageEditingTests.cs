@@ -1039,6 +1039,97 @@ public sealed class ImageEditingTests
     }, CancellationToken.None);
 
     [TestMethod]
+    public async Task EllipseGuideRendersCurvesWithoutChangingDocument() =>
+        await _session.Dispatch(() =>
+    {
+        using var editor = new ImageEditorViewModel();
+        editor.LoadDocument(new ImageEditorDocument("guide.png",
+            new WriteableBitmap(new PixelSize(100, 100), new Vector(192, 192), PixelFormats.Bgra8888, AlphaFormat.Premul)));
+        editor.ManualColorHex = "#80FF0000"; editor.ApplyManualColor();
+        var window = new Window { Width = 1000, Height = 800, Content = new ImageEditorControl { DataContext = editor } };
+        try
+        {
+            window.Show(); window.SetRenderScaling(1.25); editor.ZoomPercentage = 100;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var surface = window.GetVisualDescendants().OfType<Grid>().Single(c => c.Name == "ImageSurface");
+            var preview = window.GetVisualDescendants().OfType<LinePreviewOverlay>().Single();
+            var fill = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "FilledRectangleMode");
+            Point At(double x, double y) => surface.TranslatePoint(new Point(x + .5, y + .5), window)!.Value;
+            byte[] png = editor.CapturePngSnapshot().Bytes;
+            byte[] pixels = ReadPixels(editor.ActiveDocument!);
+            byte Alpha(byte[] frame, int x, int y) => frame[(y * 100 + x) * 4 + 3];
+            foreach (bool filled in new[] { false, true })
+            foreach (bool reverse in new[] { false, true })
+            {
+                fill.IsChecked = filled;
+                editor.SelectedTool = ImageEditorTool.Ellipse;
+                int start = reverse ? 75 : 25, end = reverse ? 25 : 75;
+                window.MouseDown(At(start, start), MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(At(end, end), RawInputModifiers.LeftMouseButton);
+                Assert.IsTrue(preview.HasPreview && preview.IsEllipse && !preview.IsHitTestVisible);
+                byte[] frame = RenderPixels(preview, 100, 100);
+                Assert.IsTrue(Alpha(frame, 50, 25) > 0, "ellipse top");
+                Assert.AreEqual((byte)0, Alpha(frame, 75, 25), "ellipse corner");
+                CollectionAssert.AreEqual(png, editor.CapturePngSnapshot().Bytes);
+                CollectionAssert.AreEqual(pixels, ReadPixels(editor.ActiveDocument!));
+                Assert.IsFalse(editor.IsDirty); Assert.IsFalse(editor.UndoCommand.CanExecute(null));
+                editor.ZoomPercentage = 400;
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                byte[] corner = FramePixel(window, surface, 75, 25);
+                byte[] midpoint = FramePixel(window, surface, 50, 25);
+                window.MouseDown(At(25, 25), MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(At(75, 75), RawInputModifiers.LeftMouseButton);
+                Dispatcher.UIThread.RunJobs();
+                CollectionAssert.AreEqual(corner, FramePixel(window, surface, 75, 25));
+                CollectionAssert.AreNotEqual(midpoint, FramePixel(window, surface, 50, 25));
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                window.MouseUp(At(75, 75), MouseButton.Left, RawInputModifiers.None);
+                editor.SelectedTool = ImageEditorTool.Rectangle;
+                window.MouseDown(At(25, 25), MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(At(75, 75), RawInputModifiers.LeftMouseButton);
+                Dispatcher.UIThread.RunJobs();
+                CollectionAssert.AreNotEqual(corner, FramePixel(window, surface, 75, 25));
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                window.MouseUp(At(75, 75), MouseButton.Left, RawInputModifiers.None);
+                CollectionAssert.AreEqual(png, editor.CapturePngSnapshot().Bytes);
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Assert.IsFalse(preview.HasPreview);
+                window.MouseUp(At(end, end), MouseButton.Left, RawInputModifiers.None);
+            }
+            editor.SelectedTool = ImageEditorTool.Rectangle;
+            window.MouseDown(At(25, 25), MouseButton.Left, RawInputModifiers.None);
+            window.MouseMove(At(75, 75), RawInputModifiers.LeftMouseButton);
+            Assert.IsFalse(preview.IsEllipse);
+            Assert.IsTrue(Alpha(RenderPixels(preview, 100, 100), 75, 25) > 0, "rectangle corner");
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.MouseUp(At(75, 75), MouseButton.Left, RawInputModifiers.None);
+            editor.SelectedTool = ImageEditorTool.Ellipse;
+            foreach (var (x, y) in new[] { (25.0, 25.0), (25.0, 75.0), (75.0, 25.0), (999999999.0, 999999999.0), (-999999999.0, -999999999.0) })
+            {
+                window.MouseDown(At(25, 25), MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(At(x, y), RawInputModifiers.LeftMouseButton);
+                Assert.IsTrue(preview.HasPreview);
+                byte[] frame = RenderPixels(preview, 100, 100);
+                Assert.IsTrue(frame.Any(value => value != 0));
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                window.MouseUp(At(x, y), MouseButton.Left, RawInputModifiers.None);
+            }
+            foreach (double x in new[] { 999999999.0, -999999999.0 })
+            {
+                window.MouseDown(At(25, 25), MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(At(x, 75), RawInputModifiers.LeftMouseButton);
+                Assert.IsTrue(Alpha(RenderPixels(preview, 100, 100), 25, 50) > 0, "extreme clipped curve");
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                window.MouseUp(At(x, 75), MouseButton.Left, RawInputModifiers.None);
+            }
+            CollectionAssert.AreEqual(png, editor.CapturePngSnapshot().Bytes);
+            CollectionAssert.AreEqual(pixels, ReadPixels(editor.ActiveDocument!));
+            Assert.IsFalse(editor.IsDirty); Assert.IsFalse(editor.UndoCommand.CanExecute(null));
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [TestMethod]
     public async Task EllipseGeometryPreviewAndHistory() =>
         await _session.Dispatch(() =>
     {
@@ -1129,6 +1220,55 @@ public sealed class ImageEditingTests
             editor.ManualColorHex = "#00FFFFFF"; editor.ApplyManualColor(); editor.BrushSizeText = "1";
             Begin(2, 2); End(6, 6);
             Assert.IsFalse(editor.IsDirty); Assert.IsTrue(editor.RedoCommand.CanExecute(null));
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [TestMethod]
+    public async Task RectangleGuideClipsStrokesAtImageEdges() =>
+        await _session.Dispatch(() =>
+    {
+        const int size = 100;
+        using var editor = new ImageEditorViewModel();
+        editor.LoadDocument(new ImageEditorDocument("rectangle-guide.png",
+            new WriteableBitmap(new PixelSize(size, size), new Vector(192, 192), PixelFormats.Bgra8888, AlphaFormat.Premul)));
+        editor.ManualColorHex = "#80FF0000"; editor.ApplyManualColor();
+        var window = new Window { Width = 1000, Height = 800, Content = new ImageEditorControl { DataContext = editor } };
+        try
+        {
+            window.Show(); window.SetRenderScaling(1.25); editor.ZoomPercentage = 100;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var surface = window.GetVisualDescendants().OfType<Grid>().Single(c => c.Name == "ImageSurface");
+            var preview = window.GetVisualDescendants().OfType<LinePreviewOverlay>().Single();
+            var fill = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "FilledRectangleMode");
+            Point At(double x, double y) => surface.TranslatePoint(new Point(x, y), window)!.Value;
+            byte[] png = editor.CapturePngSnapshot().Bytes;
+            byte[] pixels = ReadPixels(editor.ActiveDocument!);
+            foreach (bool filled in new[] { false, true })
+                foreach (var (endX, endY, checkX, checkY, farX, farY) in new[]
+                {
+                (100.5, 80.5, 99, 50, 999999999.0, 80.5),
+                (-0.5, 80.5, 0, 50, -999999999.0, 80.5),
+                (80.5, 100.5, 50, 99, 80.5, 999999999.0),
+                (80.5, -0.5, 50, 0, 80.5, -999999999.0)
+                })
+                {
+                    fill.IsChecked = filled; editor.SelectedTool = ImageEditorTool.Rectangle;
+                    window.MouseDown(At(20.5, 20.5), MouseButton.Left, RawInputModifiers.None);
+                    window.MouseMove(At(endX, endY), RawInputModifiers.LeftMouseButton);
+                    Assert.IsTrue(preview.HasPreview && preview.IsRectangle && !preview.IsEllipse);
+                    byte[] frame = RenderPixels(preview, size, size);
+                    Assert.IsTrue(frame[(checkY * size + checkX) * 4 + 3] > 0, $"near edge {endX},{endY}");
+                    window.MouseMove(At(farX, farY), RawInputModifiers.LeftMouseButton);
+                    frame = RenderPixels(preview, size, size);
+                    Assert.AreEqual((byte)0, frame[(checkY * size + checkX) * 4 + 3], $"far edge {farX},{farY}");
+                    CollectionAssert.AreEqual(png, editor.CapturePngSnapshot().Bytes);
+                    CollectionAssert.AreEqual(pixels, ReadPixels(editor.ActiveDocument!));
+                    Assert.IsFalse(editor.IsDirty); Assert.IsFalse(editor.UndoCommand.CanExecute(null));
+                    window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    Assert.IsFalse(preview.HasPreview);
+                    window.MouseUp(At(farX, farY), MouseButton.Left, RawInputModifiers.None);
+                }
         }
         finally { window.Close(); }
     }, CancellationToken.None);
