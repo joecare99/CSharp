@@ -1039,6 +1039,101 @@ public sealed class ImageEditingTests
     }, CancellationToken.None);
 
     [TestMethod]
+    public async Task EllipseGeometryPreviewAndHistory() =>
+        await _session.Dispatch(() =>
+    {
+        const int width = 12, height = 10;
+        using var editor = new ImageEditorViewModel();
+        var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(192, 192), PixelFormats.Bgra8888, AlphaFormat.Premul);
+        using (var buffer = bitmap.Lock())
+            for (int y = 0; y < height; y++)
+                Marshal.Copy(new byte[width * 4], 0, IntPtr.Add(buffer.Address, y * buffer.RowBytes), width * 4);
+        editor.LoadDocument(new ImageEditorDocument("ellipse.png", bitmap));
+        editor.ManualColorHex = "#80FF0000"; editor.ApplyManualColor();
+        var window = new Window { Width = 1000, Height = 800, Content = new ImageEditorControl { DataContext = editor } };
+        try
+        {
+            window.Show(); window.SetRenderScaling(1.25); editor.ZoomPercentage = 800;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var surface = window.GetVisualDescendants().OfType<Grid>().Single(c => c.Name == "ImageSurface");
+            var preview = window.GetVisualDescendants().OfType<LinePreviewOverlay>().Single();
+            var fill = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "FilledRectangleMode");
+            Point At(double x, double y) => surface.TranslatePoint(new Point(x + .5, y + .5), window)!.Value;
+            void Begin(int x, int y) { editor.SelectedTool = ImageEditorTool.Ellipse; window.MouseDown(At(x, y), MouseButton.Left, RawInputModifiers.None); Assert.IsTrue(preview.HasPreview); }
+            void End(int x, int y) => window.MouseUp(At(x, y), MouseButton.Left, RawInputModifiers.None);
+            byte[] original = editor.CapturePngSnapshot().Bytes;
+            foreach (bool filled in new[] { false, true })
+            {
+                fill.IsChecked = filled;
+                editor.BrushSizeText = filled ? "invalid" : "1";
+                Begin(2, 2); window.MouseMove(At(6, 6), RawInputModifiers.LeftMouseButton);
+                Assert.IsTrue(preview.IsRectangle && preview.HasPreview && !preview.IsHitTestVisible);
+                Assert.IsFalse(editor.IsDirty); Assert.IsFalse(editor.UndoCommand.CanExecute(null));
+                CollectionAssert.AreEqual(original, editor.CapturePngSnapshot().Bytes);
+                End(6, 6);
+                byte[] result = ReadPixels(editor.ActiveDocument!);
+                string[] expected = filled
+                    ? new[] { ".###.", "#####", "#####", "#####", ".###." }
+                    : new[] { ".###.", "#...#", "#...#", "#...#", ".###." };
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                    {
+                        bool paint = x >= 2 && x <= 6 && y >= 2 && y <= 6 && expected[y - 2][x - 2] == '#';
+                        Assert.AreEqual(paint ? (byte)128 : (byte)0, result[(y * width + x) * 4 + 3], $"{filled}: {x},{y}");
+                    }
+                editor.Undo(); Assert.IsFalse(editor.IsDirty);
+                Begin(6, 6); End(2, 2);
+                CollectionAssert.AreEqual(result, ReadPixels(editor.ActiveDocument!));
+                editor.Undo(); editor.Redo(); CollectionAssert.AreEqual(result, ReadPixels(editor.ActiveDocument!)); editor.Undo();
+            }
+            fill.IsChecked = true;
+            foreach (var (x0, y0, x1, y1) in new[] { (3, 3, 3, 3), (3, 3, 3, 7), (3, 3, 8, 3), (5, 5, 1000000, 5), (5, 5, -1000000, 5), (5, 5, 5, -1000000) })
+            {
+                Begin(x0, y0); End(x1, y1);
+                byte[] result = ReadPixels(editor.ActiveDocument!);
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        Assert.AreEqual(y == y0 && x >= Math.Min(x0, x1) && x <= Math.Max(x0, x1) ||
+                            x == x0 && y >= Math.Min(y0, y1) && y <= Math.Max(y0, y1) ? (byte)128 : (byte)0,
+                            result[(y * width + x) * 4 + 3]);
+                editor.Undo();
+            }
+            fill.IsChecked = false; editor.BrushSizeText = "3";
+            Begin(2, 2); End(-2, 6);
+            byte[] clipped = ReadPixels(editor.ActiveDocument!);
+            string[] border = { ".###.", "#...#", "#...#", "#...#", ".###." };
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    bool paint = false;
+                    for (int cy = 0; cy < 5; cy++)
+                        for (int cx = 0; cx < 5; cx++)
+                            paint |= border[cy][cx] == '#' && Math.Abs(x - (cx - 2)) <= 1 && Math.Abs(y - (cy + 2)) <= 1;
+                    Assert.AreEqual(paint ? (byte)128 : (byte)0, clipped[(y * width + x) * 4 + 3], $"clip {x},{y}");
+                }
+            editor.Undo();
+            foreach (int size in new[] { 2, 16 })
+            {
+                editor.BrushSizeText = size.ToString();
+                Begin(6, 5); End(6, 5);
+                byte[] stamp = ReadPixels(editor.ActiveDocument!);
+                int low = -(size / 2), high = low + size - 1;
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        Assert.AreEqual(x >= 6 + low && x <= 6 + high && y >= 5 + low && y <= 5 + high
+                            ? (byte)128 : (byte)0, stamp[(y * width + x) * 4 + 3], $"size {size}: {x},{y}");
+                editor.Undo();
+            }
+            Begin(2, 2); fill.IsChecked = true; End(6, 6);
+            Assert.IsFalse(preview.HasPreview); Assert.IsFalse(editor.IsDirty); Assert.IsTrue(editor.RedoCommand.CanExecute(null));
+            editor.ManualColorHex = "#00FFFFFF"; editor.ApplyManualColor(); editor.BrushSizeText = "1";
+            Begin(2, 2); End(6, 6);
+            Assert.IsFalse(editor.IsDirty); Assert.IsTrue(editor.RedoCommand.CanExecute(null));
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [TestMethod]
     public async Task RectangleGeometryPreviewAndHistory() =>
         await _session.Dispatch(() =>
     {
@@ -1204,7 +1299,9 @@ public sealed class ImageEditingTests
     }, CancellationToken.None);
 
     [TestMethod]
-    public async Task RectangleRejectsStaleAndInvalidGestures() =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RectangleRejectsStaleAndInvalidGestures(bool ellipse) =>
         await _session.Dispatch(() =>
     {
         using var editor = new ImageEditorViewModel();
@@ -1224,7 +1321,8 @@ public sealed class ImageEditingTests
             IPointer? pointer = null;
             surface.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, RoutingStrategies.Bubble, handledEventsToo: true);
             Point At(double x, double y) => surface.TranslatePoint(new Point(x, y), window)!.Value;
-            void Down() { editor.SelectedTool = ImageEditorTool.Rectangle; window.MouseDown(At(.5, .5), MouseButton.Left, RawInputModifiers.None); Assert.IsTrue(preview.HasPreview); }
+            ImageEditorTool shape = ellipse ? ImageEditorTool.Ellipse : ImageEditorTool.Rectangle;
+            void Down() { editor.SelectedTool = shape; window.MouseDown(At(.5, .5), MouseButton.Left, RawInputModifiers.None); Assert.IsTrue(preview.HasPreview); }
             void Up() => window.MouseUp(At(2.5, 1.5), MouseButton.Left, RawInputModifiers.None);
             void Check() { Assert.IsFalse(preview.HasPreview); CollectionAssert.AreEqual(Pixels, ReadPixels(editor.ActiveDocument!)); Assert.IsFalse(editor.IsDirty); Assert.IsTrue(editor.RedoCommand.CanExecute(null)); }
             Down(); filled.IsChecked = false; Up(); Check(); filled.IsChecked = true;
@@ -1244,14 +1342,14 @@ public sealed class ImageEditingTests
             editor.ContentChanging += (_, _) =>
             {
                 if (reentered) return;
-                reentered = true; editor.SelectedTool = ImageEditorTool.Line; editor.SelectedTool = ImageEditorTool.Rectangle;
+                reentered = true; editor.SelectedTool = ImageEditorTool.Line; editor.SelectedTool = shape;
             };
             Down(); Up(); Assert.IsTrue(reentered); Check();
             var gate = new Queue<Action>(); editor.ScheduleFill = gate.Enqueue;
             editor.SelectedTool = ImageEditorTool.Fill;
             editor.FloodFill(editor.ActiveDocument!, editor.SampledColor!.Value, 2, 0, (_, _) => { });
             Assert.IsTrue(editor.IsFillInProgress);
-            editor.SelectedTool = ImageEditorTool.Rectangle;
+            editor.SelectedTool = shape;
             Assert.IsFalse(editor.IsFillInProgress);
             while (gate.Count != 0) gate.Dequeue()();
             Check();
@@ -1262,7 +1360,9 @@ public sealed class ImageEditingTests
     }, CancellationToken.None);
 
     [TestMethod]
-    public async Task RectangleCancelsAndStandaloneZoomScrollDpi() =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RectangleCancelsAndStandaloneZoomScrollDpi(bool ellipse) =>
         await _session.Dispatch(() =>
     {
         var host = new MainWindowViewModel();
@@ -1283,7 +1383,7 @@ public sealed class ImageEditingTests
             Point At(double x, double y) => surface.TranslatePoint(new Point(x, y), window)!.Value;
             IPointer? pointer = null;
             surface.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, RoutingStrategies.Bubble, handledEventsToo: true);
-            void Down() { host.Editor.SelectedTool = ImageEditorTool.Rectangle; window.MouseDown(At(500.5, 500.5), MouseButton.Left, RawInputModifiers.None); Assert.IsTrue(preview.HasPreview); }
+            void Down() { host.Editor.SelectedTool = ellipse ? ImageEditorTool.Ellipse : ImageEditorTool.Rectangle; window.MouseDown(At(500.5, 500.5), MouseButton.Left, RawInputModifiers.None); Assert.IsTrue(preview.HasPreview); }
             void Up() => window.MouseUp(At(510.5, 510.5), MouseButton.Left, RawInputModifiers.None);
             var state = host.Editor.CaptureDocumentState();
             Down(); window.MouseMove(At(1000000.5, 1000000.5), RawInputModifiers.LeftMouseButton);
@@ -1300,10 +1400,20 @@ public sealed class ImageEditingTests
             Assert.IsTrue(host.Editor.IsCurrentDocumentState(state)); Assert.IsFalse(host.Editor.IsDirty);
             Down(); Up(); Assert.IsTrue(host.Editor.IsDirty);
             byte[] result = ReadPixels(host.Editor.ActiveDocument!);
-            Assert.AreEqual((byte)255, result[(500 * 2000 + 500) * 4 + 3]);
+            Assert.AreEqual(ellipse ? (byte)0 : (byte)255, result[(500 * 2000 + 500) * 4 + 3]);
             Assert.AreEqual((byte)255, result[(505 * 2000 + 505) * 4 + 3]);
             host.Editor.Undo(); Assert.IsTrue(host.Editor.IsCurrentDocumentState(state));
             host.Editor.Redo(); CollectionAssert.AreEqual(result, ReadPixels(host.Editor.ActiveDocument!));
+            if (ellipse)
+            {
+                host.Editor.Undo();
+                Down();
+                window.MouseUp(At(1800.5, 1800.5), MouseButton.Left, RawInputModifiers.None);
+                byte[] large = ReadPixels(host.Editor.ActiveDocument!);
+                Assert.AreEqual((byte)0, large[(500 * 2000 + 500) * 4 + 3]);
+                Assert.AreEqual((byte)255, large[(1150 * 2000 + 1150) * 4 + 3]);
+                host.Editor.Undo(); Assert.IsTrue(host.Editor.IsCurrentDocumentState(state));
+            }
         }
         finally { host.Editor.Dispose(); window.Close(); }
     }, CancellationToken.None);
