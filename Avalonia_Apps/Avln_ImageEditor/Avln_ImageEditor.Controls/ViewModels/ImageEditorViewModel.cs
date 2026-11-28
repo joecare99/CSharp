@@ -423,6 +423,39 @@ public sealed partial class ImageEditorViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanTransform))]
     public void ConvertToGrayscale() => TransformPixels(PixelTransform.Grayscale);
 
+    /// <summary>Clears all image pixels to transparent without closing or saving the document.</summary>
+    [RelayCommand(CanExecute = nameof(CanTransform))]
+    public void ClearImageToTransparent()
+    {
+        var source = ActiveDocument;
+        if (source is null) return;
+        int width = source.PixelSize.Width, height = source.PixelSize.Height;
+        var result = new WriteableBitmap(source.PixelSize, new Vector(96, 96), PixelFormats.Bgra8888, AlphaFormat.Premul);
+        bool changed = false;
+        try
+        {
+            using (var buffer = result.Lock())
+            {
+                source.Bitmap.CopyPixels(buffer);
+                byte[] row = new byte[checked(width * 4)];
+                byte[] transparent = new byte[row.Length];
+                for (int y = 0; y < height; y++)
+                {
+                    IntPtr address = IntPtr.Add(buffer.Address, y * buffer.RowBytes);
+                    Marshal.Copy(address, row, 0, row.Length);
+                    if (!row.AsSpan().SequenceEqual(transparent))
+                    {
+                        changed = true;
+                        Marshal.Copy(transparent, 0, address, transparent.Length);
+                    }
+                }
+            }
+            if (!changed) { result.Dispose(); return; }
+        }
+        catch { result.Dispose(); throw; }
+        CommitPixels(source, result);
+    }
+
     private enum PixelTransform { RotateRight, RotateLeft, Rotate180, FlipHorizontal, FlipVertical, InvertColors, Grayscale }
 
     private void TransformPixels(PixelTransform transform)
@@ -811,6 +844,7 @@ public sealed partial class ImageEditorViewModel : ViewModelBase, IDisposable
         FlipVerticalCommand.NotifyCanExecuteChanged();
         InvertColorsCommand.NotifyCanExecuteChanged();
         ConvertToGrayscaleCommand.NotifyCanExecuteChanged();
+        ClearImageToTransparentCommand.NotifyCanExecuteChanged();
         UndoCommand.NotifyCanExecuteChanged();
         RedoCommand.NotifyCanExecuteChanged();
         ClearDocumentCommand.NotifyCanExecuteChanged();

@@ -55,6 +55,8 @@
 		  <Button Command="{Binding FlipVerticalCommand}" Content="Flip vertical" />
 		  <Button Command="{Binding InvertColorsCommand}" Content="Invert colors" />
 		  <Button Command="{Binding ConvertToGrayscaleCommand}" Content="Convert to grayscale" />
+		  <Button Command="{Binding ClearImageToTransparentCommand}" Content="Clear image to transparent"
+				  ToolTip.Tip="Clear all pixels to transparent; undo restores the image. Does not close or save." />
 		  <Button Command="{Binding UndoCommand}" Content="Undo" />
 		  <Button Command="{Binding RedoCommand}" Content="Redo" />
 		  </StackPanel>
@@ -130,7 +132,7 @@
 				  IsEnabled="{Binding HasDocument}"
 				  Click="FitImageClick" />
 		  <Button Command="{Binding ClearDocumentCommand}"
-				  Content="Clear" />
+				  Content="Clear document" />
 		</StackPanel>
 		</ScrollViewer>
 
