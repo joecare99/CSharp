@@ -700,8 +700,10 @@ internal static partial class Program
                 ((Interactive)brushTarget).RaiseEvent(ellipsePress);
                 surface.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, surface, brushPointer, window, rectangleEnd, 0,
                     new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.None));
-                Check(ellipsePress.Handled && linePreview.HasPreview && editor.IsCurrentDocumentState(state) &&
-                    editor.CapturePngSnapshot().Bytes.SequenceEqual(beforeSampling), "Ellipse preview changed the image.");
+                Check(ellipsePress.Handled && linePreview.HasPreview && linePreview.IsEllipse &&
+                    !linePreview.IsHitTestVisible && editor.IsCurrentDocumentState(state) && !editor.IsDirty &&
+                    editor.CapturePngSnapshot().Bytes.SequenceEqual(beforeSampling),
+                    "Ellipse position guide was unavailable or changed the image.");
                 surface.RaiseEvent(new PointerReleasedEventArgs(surface, brushPointer, window, rectangleEnd, 0,
                     new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased),
                     KeyModifiers.None, MouseButton.Left)
