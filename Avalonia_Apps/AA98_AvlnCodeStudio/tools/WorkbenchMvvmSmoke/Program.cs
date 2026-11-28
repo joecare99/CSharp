@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
@@ -37,7 +38,14 @@ internal static class Program
         s_importsOnly = args.Contains("--imports-only", StringComparer.Ordinal);
         args = args.Where(argument => argument != "--reference-only" && argument != "--imports-only").ToArray();
         s_repositoryRoot = Directory.GetCurrentDirectory();
-        s_root = Path.Combine(s_repositoryRoot, $"AvlnWorkbenchMvvm-{Guid.NewGuid():N}");
+        string? retainedFixture = Environment.GetEnvironmentVariable("AA98_WORKBENCH_SMOKE_FIXTURE_ROOT");
+        s_root = string.IsNullOrWhiteSpace(retainedFixture)
+            ? Path.Combine(s_repositoryRoot, $"AvlnWorkbenchMvvm-{Guid.NewGuid():N}")
+            : Path.GetFullPath(retainedFixture);
+        if (Directory.Exists(s_root) || File.Exists(s_root))
+        {
+            throw new IOException($"The smoke fixture root already exists: {s_root}");
+        }
         Directory.CreateDirectory(s_root);
         try
         {
@@ -135,7 +143,10 @@ internal static class Program
         finally
         {
             SmokeApplication.Services?.Dispose();
-            Directory.Delete(s_root, recursive: true);
+            if (string.IsNullOrWhiteSpace(retainedFixture))
+            {
+                Directory.Delete(s_root, recursive: true);
+            }
         }
     }
 
@@ -417,6 +428,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(root, "View.axaml.cs"), "namespace Sample; public partial class View { }");
         File.WriteAllText(axamlPath, markup);
         await BuildFixtureAsync(projectPath);
+        await VerifySnapshotDispatcherAsync(projectPath);
         await workbench.OpenWorkspaceFileAsync(projectPath);
         await workbench.EditorWorkspace.OpenOrActivateAsync(axamlPath);
         var designer = workbench.AxamlDesigner;
@@ -425,6 +437,64 @@ internal static class Program
             : designer.PreviewRoot.Children.Single(node => node.StableName == "Box");
         designer.SetBindingContext([]);
         var row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        MethodInfo capture = typeof(CSharpSyntaxDiagnosticService).GetMethod(
+            "CaptureBindingSemanticDiskSnapshotAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await (Task)capture.Invoke(semanticService, [projectPath, new Dictionary<string, string>(), CancellationToken.None])!;
+        PropertyInfo evaluationHook = typeof(CSharpSyntaxDiagnosticService).GetProperty(
+            "BeforeBindingSnapshotEvaluation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        using ManualResetEventSlim evaluationStarted = new();
+        using ManualResetEventSlim releaseEvaluation = new();
+        using ManualResetEventSlim dispatcherRan = new();
+        int hookCount = 0;
+        bool evaluationOnDispatcher = false;
+        bool pumpedBeforeRelease = false;
+        evaluationHook.SetValue(semanticService, (Action)(() =>
+        {
+            if (Interlocked.Increment(ref hookCount) == 1)
+            {
+                evaluationOnDispatcher = Dispatcher.UIThread.CheckAccess();
+                evaluationStarted.Set();
+                if (!releaseEvaluation.Wait(TimeSpan.FromMinutes(2)))
+                {
+                    throw new TimeoutException("The binding evaluation gate was not released.");
+                }
+            }
+        }));
+        row.NewMemberName = "BeforeContextChange";
+        Task probe = Task.Run(() =>
+        {
+            if (!evaluationStarted.Wait(TimeSpan.FromMinutes(2)))
+            {
+                throw new TimeoutException("The binding evaluation gate was not reached.");
+            }
+            Dispatcher.UIThread.Post(() =>
+            {
+                row.NewMemberName = "AfterContextChange";
+                dispatcherRan.Set();
+            });
+            pumpedBeforeRelease = dispatcherRan.Wait(TimeSpan.FromSeconds(5));
+            releaseEvaluation.Set();
+        });
+        try
+        {
+            Task gated = designer.ApplyBindingRowAsync(row);
+            await probe.WaitAsync(TimeSpan.FromMinutes(2));
+            await gated.WaitAsync(TimeSpan.FromMinutes(2));
+            Check(pumpedBeforeRelease && !evaluationOnDispatcher,
+                "The UI dispatcher was blocked by binding snapshot evaluation.");
+            Check(!desktop.Windows.OfType<WorkspaceFileChangeReviewDialog>().Any()
+                && await File.ReadAllTextAsync(sourcePath) == source
+                && await File.ReadAllTextAsync(axamlPath) == markup,
+                "A binding context edit during snapshot evaluation reached review or changed files.");
+            Console.WriteLine("Binding snapshot: dispatcher pumped and a changed binding request was rejected.");
+        }
+        finally
+        {
+            releaseEvaluation.Set();
+            evaluationHook.SetValue(semanticService, null);
+        }
+        designer.SetBindingContext([]);
+        row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
         row.NewMemberName = "ImportMember";
         Task pending = designer.ApplyBindingRowAsync(row);
         WorkspaceFileChangeReviewDialog review = await WaitForReviewAsync(desktop, pending, workbench);
@@ -500,6 +570,153 @@ internal static class Program
             && workbench.WorkspaceFileChangeService.Redo(),
             "An unchanged import did not permit normal apply and undo/redo.");
         Console.WriteLine("Binding imports: changed constants rejected after semantic result and during review; fresh apply and undo/redo verified.");
+    }
+
+    private static async Task VerifySnapshotDispatcherAsync(string projectPath)
+    {
+        using CSharpSyntaxDiagnosticService service = new();
+        MethodInfo capture = typeof(CSharpSyntaxDiagnosticService).GetMethod(
+            "CaptureBindingSemanticDiskSnapshotAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        PropertyInfo hook = typeof(CSharpSyntaxDiagnosticService).GetProperty(
+            "BeforeBindingSnapshotEvaluation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Dictionary<string, string> overlays = new();
+        Task Capture(CancellationToken token) => (Task)capture.Invoke(service, [projectPath, overlays, token])!;
+        await Capture(CancellationToken.None);
+        using ManualResetEventSlim started = new();
+        using ManualResetEventSlim release = new();
+        using ManualResetEventSlim dispatched = new();
+        bool onDispatcher = false;
+        bool pumped = false;
+        hook.SetValue(service, (Action)(() =>
+        {
+            onDispatcher = Dispatcher.UIThread.CheckAccess();
+            started.Set();
+            if (!release.Wait(TimeSpan.FromMinutes(2)))
+            {
+                throw new TimeoutException("The snapshot hash gate was not released.");
+            }
+        }));
+        Task probe = Task.Run(() =>
+        {
+            if (!started.Wait(TimeSpan.FromMinutes(2)))
+            {
+                throw new TimeoutException("The snapshot hash gate was not reached.");
+            }
+            Dispatcher.UIThread.Post(dispatched.Set);
+            pumped = dispatched.Wait(TimeSpan.FromSeconds(5));
+            release.Set();
+        });
+        try
+        {
+            Task pending = Capture(CancellationToken.None);
+            await probe.WaitAsync(TimeSpan.FromMinutes(2));
+            await pending.WaitAsync(TimeSpan.FromMinutes(2));
+            Check(pumped && !onDispatcher, "The UI dispatcher was blocked by the initial snapshot hash.");
+            Console.WriteLine("Snapshot hash: dispatcher pumped while the worker was gated.");
+        }
+        finally
+        {
+            release.Set();
+            hook.SetValue(service, null);
+        }
+
+        using ManualResetEventSlim activeStarted = new();
+        using ManualResetEventSlim releaseActive = new();
+        using CancellationTokenSource activeCancellation = new();
+        using CancellationTokenSource queuedCancellation = new();
+        hook.SetValue(service, (Action)(() =>
+        {
+            activeStarted.Set();
+            if (!releaseActive.Wait(TimeSpan.FromMinutes(2)))
+            {
+                throw new TimeoutException("The cancellation gate was not released.");
+            }
+        }));
+        Task active = Capture(activeCancellation.Token);
+        try
+        {
+            Check(await Task.Run(() => activeStarted.Wait(TimeSpan.FromMinutes(2))),
+                "The active snapshot did not reach the cancellation gate.");
+            Task queued = Capture(queuedCancellation.Token);
+            queuedCancellation.Cancel();
+            await ExpectCancelledAsync(queued);
+            activeCancellation.Cancel();
+            releaseActive.Set();
+            await ExpectCancelledAsync(active);
+        }
+        finally
+        {
+            releaseActive.Set();
+            try
+            {
+                await active;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            hook.SetValue(service, null);
+        }
+
+        hook.SetValue(service, (Action)(() => throw new IOException("Controlled snapshot failure.")));
+        try
+        {
+            await Capture(CancellationToken.None);
+            throw new InvalidOperationException("The snapshot failure was not propagated.");
+        }
+        catch (IOException exception) when (exception.Message == "Controlled snapshot failure.")
+        {
+        }
+        finally
+        {
+            hook.SetValue(service, null);
+        }
+
+        Task captured = Capture(CancellationToken.None);
+        await captured.WaitAsync(TimeSpan.FromMinutes(2));
+        object snapshot = captured.GetType().GetProperty("Result")!.GetValue(captured)!;
+        MethodInfo isCurrent = snapshot.GetType().GetMethod("IsCurrent", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        string addedSource = Path.Combine(Path.GetDirectoryName(projectPath)!, "AddedDuringReview.cs");
+        string originalProject = await File.ReadAllTextAsync(projectPath);
+        try
+        {
+            await File.WriteAllTextAsync(addedSource, "public class AddedDuringReview { }");
+            Check(!(bool)isCurrent.Invoke(snapshot, null)!, "A new Compile item was not rejected.");
+            File.Delete(addedSource);
+            await File.WriteAllTextAsync(projectPath, originalProject.Replace(
+                "<TargetFramework>net10.0</TargetFramework>",
+                "<TargetFrameworks>net9.0;net10.0</TargetFrameworks>", StringComparison.Ordinal));
+            await service.RefreshProjectContextAsync(projectPath);
+            try
+            {
+                await Capture(CancellationToken.None);
+                throw new InvalidOperationException("A multi-target snapshot was accepted.");
+            }
+            catch (InvalidOperationException exception) when (exception.Message.Contains("multiple frameworks", StringComparison.Ordinal))
+            {
+            }
+        }
+        finally
+        {
+            if (File.Exists(addedSource))
+            {
+                File.Delete(addedSource);
+            }
+            await File.WriteAllTextAsync(projectPath, originalProject);
+        }
+        Console.WriteLine("Snapshot cancellation, failure, Compile change and multi-target rejection verified.");
+    }
+
+    private static async Task ExpectCancelledAsync(Task task)
+    {
+        try
+        {
+            await task.WaitAsync(TimeSpan.FromMinutes(2));
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("The snapshot operation did not observe cancellation.");
     }
 
     private static async Task VerifyReferencedViewModelContextAsync(

@@ -204,6 +204,44 @@ multi-target references and other unprovable graph mismatches are rejected.
 The evaluation and disk checks on Apply are synchronous and can be noticeable
 for large projects.
 
+The review dialog invokes the context guard and then applies the proposal on
+the UI thread in the same event handler. While the guard is evaluating or
+hashing, the dispatcher cannot process Cancel, Escape, or window close. The
+file-change service also performs synchronous proposal-file and editor checks
+and writes; those are separate from the semantic disk guard. The preliminary
+binding snapshot capture now runs its project-context lookup, file hashing and
+MSBuild evaluation on a worker while retaining the workspace gate. The
+workbench's additional `IsCurrent` checks between captures and before review,
+as well as parts of analysis, planning and refresh, can still run synchronously
+on the UI thread. This is not a guarantee of uninterrupted UI responsiveness.
+The designer deduplicates pending missing-member requests per row, not globally.
+Cancellation while waiting for the gate is observed; an already-running
+synchronous hash or evaluation cannot be interrupted and cancellation is
+observed after it returns. The missing-member workbench path currently passes
+`CancellationToken.None` and relies on its existing context checks.
+
+Moving only the final semantic check to a worker would insert a dispatcher
+handoff between that check and Apply. An external edit to an import or other
+semantic input not in the proposal could then go unnoticed during an
+arbitrarily delayed handoff; rechecking the UI context does not detect it.
+The existing synchronous check/apply already has a race with external writers,
+but this handoff would add another unbounded interval. No asynchronous final
+check has been substituted without a way to preserve the stated race limit.
+This is not a measured UI latency or a physical UX test.
+
+For example, after a worker finishes `IsCurrent`, an external process can add
+a default Compile item or change a resolved import before the dispatcher runs
+the continuation. `IsTargetCurrent` protects the UI context and open buffers,
+not those disk inputs; `WorkspaceFileChangeService.Apply` rechecks only the
+proposal targets and their editors. A second worker check has the same
+handoff gap, while a synchronous recheck retains the UI pause. Locking only
+the already known files also cannot prevent new wildcard matches; a watcher
+notification is not a reliable atomic validation barrier. A safe change
+would need an enforceable cross-process stability mechanism covering evaluated
+files and membership through Apply, or a redesigned transaction with equivalent
+freshness guarantees. Neither exists in this path. The final guard therefore
+remains synchronous; no new dispatcher-wait cancellation behavior is claimed.
+
 The smoke edits the non-open partial after the actual semantic result and again
 while the real review is open; it also adds and removes a default Compile file,
 and edits a linked file outside the project directory during review. It checks
@@ -230,7 +268,8 @@ known files are hashed around evaluation and again around analysis and at
 review Apply. Missing, unreadable, invalid or unstable inputs reject the
 operation. Re-evaluation detects newly resolved or removed imports (including
 wildcard and conditional imports) even if Compile/ProjectReference sets do not
-change. These checks are synchronous and add evaluation and hashing cost.
+change. These checks add evaluation and hashing cost; the final review guard
+remains synchronous.
 They do not watch files, guarantee an atomic check/apply, detect disk ABA
 between checks, or prove custom build targets, generator inputs, binaries,
 environment changes, or arbitrary alternate global-property configurations.
@@ -244,6 +283,27 @@ import after semantic analysis and while review is open, verifies rejection,
 and checks an unchanged import still permits apply/undo/redo. The hook holds the
 actual result, not a fabricated semantic result. Both interactions are
 programmatic, not physical input.
+
+The same smoke also uses a per-service gate immediately before snapshot
+hashing. It warms a separate service, posts a dispatcher callback while hashing
+is gated, and checks that the callback runs before release. It checks queued
+and in-flight cancellation, exception propagation and gate reuse, added Compile
+items and multi-target rejection. A second gate uses the real Workbench binding
+request and changes its row while capture is pending; review must not open and
+the fixture files must remain unchanged. The five-second dispatcher deadline is
+a test bound, not a performance threshold. Before the worker change the warmed
+service blocked the dispatcher in the Windows reproduction. After the change
+the programmatic `--imports-only` smoke passed on Windows and Ubuntu 26.04
+WSLg with net10.0, including the import races and the gate checks described
+above. This does not test physical interaction or all possible context changes.
+Targeted whitespace verification passed on both hosts. Builds retained
+existing NU1701, dependency-injection framework-support, CA1416, CS8600,
+CS8603 and AVA2003 warnings; no new compiler warnings were observed.
+
+For externally managed cleanup set `AA98_WORKBENCH_SMOKE_FIXTURE_ROOT` to a
+nonexistent, dedicated path. The smoke leaves that fixture for the caller to
+inspect and remove after process exit; it refuses an existing path. Without
+this setting the smoke retains its original automatic cleanup behavior.
 
 To run this fixture from the physical repository root, with a unique root
 chosen *before* graph evaluation (restore and build use the same root):
