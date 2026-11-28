@@ -164,11 +164,147 @@ and opens another file, not a rename. It does not exercise every tool window.
 The workspace case reopens the original workspace after another project. All
 desktop interaction is synthetic, not physical acceptance.
 
+An exploratory Windows net10.0 Workbench run on 2026-11-28 reproduced a
+missing-member review despite an existing member in a different unsaved partial
+ViewModel buffer. The designer binding context was explicitly cleared as a
+deterministic setup; the review was cancelled, so an applied duplicate was not
+demonstrated. The apply analysis, source planner and compiler comparison now
+receive the same open C# snapshots as the Workbench refresh. A dirty target
+source is not overwritten: the existing workspace snapshot checks still apply.
+
+The missing-member smoke holds the actual semantic result *after* the service
+returns and releases its gate, before the Workbench plans or publishes it. The
+hook returns that result unchanged. It checks a C# buffer A→B→A transition,
+mode/trigger A→B→A and a real tab switch away and back. For the C# and tab
+cases the newer context is published before the old result is released. A separate gate is the
+real review dialog: an A→B→A buffer change before pressing Apply leaves it open
+without applying. A changed target source file is also rejected by the existing
+file-conflict check. The fixture checks the unsaved partial-member reuse, a dirty
+target buffer and preservation of the editor and disk files. The context reset is synthetic; the
+tab and buffer changes use Workbench APIs, not physical input.
+
+The guarded review contract checks context inside the dialog before the existing
+snapshot-checked apply; cancellation, file conflict, undo and redo remain with
+the workspace change service. The refresh cancellation identity and binding
+row/selection change events reject ABA transitions, even if the current values
+return to their original values.
+
+A Windows fixture reproduced a real duplicate: after review appeared, an
+external edit added the requested member to a non-open partial C# file; Apply
+created the same member in the proposed source. The fixture undid the
+reproduction. The Workbench missing-member path now captures saved C# inputs
+from the reachable Roslyn project graph, including linked source files, and
+compares non-overlaid document text with disk. It evaluates saved Compile and
+ProjectReference items and rejects an inconsistent graph, reloads the project
+context between matching captures, and verifies the semantic context and disk
+inputs after analysis and planning. Immediately before review Apply it checks
+the saved inputs and evaluated item sets again. Open C# overlays remain separate
+from their disk snapshots; ambiguous open buffers, inaccessible inputs,
+multi-target references and other unprovable graph mismatches are rejected.
+The evaluation and disk checks on Apply are synchronous and can be noticeable
+for large projects.
+
+The smoke edits the non-open partial after the actual semantic result and again
+while the real review is open; it also adds and removes a default Compile file,
+and edits a linked file outside the project directory during review. It checks
+that review does not apply or overwrite files. A focused test covers a
+referenced project's source, a linked source, added/removed Compile items and a
+different unsaved overlay. These are programmatic tests, not physical input.
+
+This is not a filesystem watcher or an atomic transaction against external
+writers: files can change between the last check and the existing file apply.
+The checks cover the saved C# documents and item sets known to the loaded graph
+and evaluated imports as described below; custom target-generated membership,
+source-generator inputs and binary metadata references are not proven fresh.
+Generated/intermediate documents already in the Roslyn graph are
+checked as files, but other dynamically generated inputs may be absent from
+that graph. External saved-project edits still require the explicit refresh
+command where applicable. Standalone missing-member behavior is not covered by
+this Workbench-specific guard.
+
+The missing-member snapshot also hashes the resolved imports in both ordinary
+and design-time outer/inner evaluations for every reachable C# project,
+including SDK, `Directory.Build` and NuGet-generated imports when resolved.
+Two separate evaluations compare import paths, hashes and project item sets;
+known files are hashed around evaluation and again around analysis and at
+review Apply. Missing, unreadable, invalid or unstable inputs reject the
+operation. Re-evaluation detects newly resolved or removed imports (including
+wildcard and conditional imports) even if Compile/ProjectReference sets do not
+change. These checks are synchronous and add evaluation and hashing cost.
+They do not watch files, guarantee an atomic check/apply, detect disk ABA
+between checks, or prove custom build targets, generator inputs, binaries,
+environment changes, or arbitrary alternate global-property configurations.
+The evaluation is independent of the Roslyn build host; explicit project
+reference global-property overrides are rejected, but arbitrary custom build
+logic can still produce a different import graph.
+
+`--imports-only` exercises the real Workbench and review dialog with an
+imported `DefineConstants` controlling a conditional member. It changes the
+import after semantic analysis and while review is open, verifies rejection,
+and checks an unchanged import still permits apply/undo/redo. The hook holds the
+actual result, not a fabricated semantic result. Both interactions are
+programmatic, not physical input.
+
+To run this fixture from the physical repository root, with a unique root
+chosen *before* graph evaluation (restore and build use the same root):
+
+```powershell
+$root = Join-Path (Get-Location).Path ("artifacts\binding-import-win-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force "$root\temp" | Out-Null
+$env:TEMP = "$root\temp"; $env:TMP = $env:TEMP
+$env:MSBUILDDISABLENODEREUSE = '1'; $env:DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER = '1'
+$p = Join-Path (Get-Location).Path 'tools\build\IsolatedArtifacts.props'
+dotnet restore tools\WorkbenchMvvmSmoke\WorkbenchMvvmSmoke.csproj "-p:HostArtifactRoot=$root" "-p:CustomAfterDirectoryBuildProps=$p"
+dotnet build tools\WorkbenchMvvmSmoke\WorkbenchMvvmSmoke.csproj -f net10.0 --no-restore "-p:HostArtifactRoot=$root" "-p:CustomAfterDirectoryBuildProps=$p"
+dotnet "$root\bin\WorkbenchMvvmSmoke\Debug\net10.0\WorkbenchMvvmSmoke.dll" --imports-only
+```
+
+```bash
+root="$PWD/artifacts/binding-import-linux-$(date +%s%N)"
+mkdir -p "$root/temp"
+export TMPDIR="$root/temp" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1
+p="$PWD/tools/build/IsolatedArtifacts.props"
+dotnet restore tools/WorkbenchMvvmSmoke/WorkbenchMvvmSmoke.csproj "-p:HostArtifactRoot=$root" "-p:CustomAfterDirectoryBuildProps=$p"
+dotnet build tools/WorkbenchMvvmSmoke/WorkbenchMvvmSmoke.csproj -f net10.0 --no-restore "-p:HostArtifactRoot=$root" "-p:CustomAfterDirectoryBuildProps=$p"
+dotnet "$root/bin/WorkbenchMvvmSmoke/Debug/net10.0/WorkbenchMvvmSmoke.dll" --imports-only
+```
+
+Use a different unique root for the focused test project, with the same
+restore/build properties, and run `dotnet test` with `--no-restore -f net10.0`
+and filter
+`FullyQualifiedName~BindingSemanticDiskSnapshot_TracksReferencedAndLinkedSources|FullyQualifiedName~MainWindowViewModel_RejectsChangedBindingRequestDuringWorkspacePlanning|FullyQualifiedName~MainWindowViewModel_ReviewsNewBindingAndViewModelMemberTogetherForDirtyAxaml`.
+After processes exit, inspect the chosen roots for handles and reparse points
+before removing them; do not remove shared caches.
+
+On 2026-11-28 the Windows net10.0 pre-fix review accepted an import change and
+generated the conditional member despite unchanged project, Compile and source
+files; the fixture undid the edit. The corrected `--imports-only` smoke passed
+on Windows and Ubuntu 26.04 WSLg net10.0. Three focused tests passed on both,
+and the expanded import snapshot test passed again on each, including nested,
+design-time-only, wildcard, missing, Directory.Build and NuGet-generated
+imports. Targeted whitespace verification passed. The full pre-final Linux
+Workbench smoke also passed. Existing NU1701, CS8600, CS8603, CA1416 and
+dependency-injection target-framework warnings remained; the formatter reported
+workspace-load warnings. On this shared machine the three Windows tests took
+about 3.6 minutes and Linux about 4.4 minutes including fixture builds; these
+are not controlled performance benchmarks. The run's five isolated roots,
+including their private NuGetScratch locks, were removed after handle and
+reparse-point checks; their absence was verified. No artifact links are needed
+to interpret these results.
+
+On 2026-11-28 the full programmatic smoke and three focused net10.0 tests
+passed on Windows and Ubuntu 26.04 WSLg. Targeted whitespace verification
+passed. Existing NU1701, CS8600, CS8603, CA1416,
+AVA2003 and dependency-injection support warnings remained.
+
+On 2026-11-28 the full Workbench smoke passed on Windows and Ubuntu 26.04
+WSLg, net10.0. The focused binding tests passed on both hosts; targeted whitespace
+verification passed. Existing NU1701, CS8600, CS8603, CA1416, AVA2003 and
+dependency-injection target-framework support warnings remained.
+
 On 2026-11-28 the expanded `--reference-only` smoke passed on Windows with
-net10.0 from the physical workspace using the isolated artifact root
-`.artifacts-fleet-binding-late-physical-win-eb016278556846e6adada4da404882da`.
-It also passed on Ubuntu 26.04 under WSLg with SDK 10.0.404 and the isolated
-root `.artifacts-fleet-binding-late-linux-1795853573678876402`.
+net10.0 from the physical workspace. It also passed on Ubuntu 26.04 under WSLg
+with SDK 10.0.404.
 Three focused binding/project-save tests and targeted whitespace verification
 for the Workbench and smoke files also passed. Existing NU1701, CS8600, CS8603,
 CA1416, AVA2003 and dependency-injection support warnings remained.
@@ -176,9 +312,7 @@ CA1416, AVA2003 and dependency-injection support warnings remained.
 For just this fixture, append `-- --reference-only` to either command above.
 
 On 2026-11-28, the `--reference-only` run completed with exit code 0 on
-Ubuntu 26.04 under WSLg (`DISPLAY=:0`, .NET SDK 10.0.404), using the fresh
-Linux artifact root
-`.artifacts-workbench-reference-wslg-500753e86b464f5383b2f54b89921074`.
+Ubuntu 26.04 under WSLg (`DISPLAY=:0`, .NET SDK 10.0.404).
 It reported successful referenced-overlay, cancellation, unsaved-project and
 saved reference removal/addition/condition checks. No SVN client was on this
 run's Linux `PATH`; it did not block this fixture. The build emitted existing

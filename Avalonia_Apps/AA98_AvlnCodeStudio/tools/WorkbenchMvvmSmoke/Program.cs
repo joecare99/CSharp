@@ -28,12 +28,14 @@ internal static class Program
     private static string s_root = null!;
     private static string s_repositoryRoot = null!;
     private static bool s_referenceOnly;
+    private static bool s_importsOnly;
 
     [STAThread]
     private static int Main(string[] args)
     {
         s_referenceOnly = args.Contains("--reference-only", StringComparer.Ordinal);
-        args = args.Where(argument => argument != "--reference-only").ToArray();
+        s_importsOnly = args.Contains("--imports-only", StringComparer.Ordinal);
+        args = args.Where(argument => argument != "--reference-only" && argument != "--imports-only").ToArray();
         s_repositoryRoot = Directory.GetCurrentDirectory();
         s_root = Path.Combine(s_repositoryRoot, $"AvlnWorkbenchMvvm-{Guid.NewGuid():N}");
         Directory.CreateDirectory(s_root);
@@ -70,9 +72,11 @@ internal static class Program
                     <PackageReference Include="Avalonia" Version="12.1.5" />
                     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.5" />
                     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+                    <Compile Include="..\Linked.cs" Link="Linked.cs" />
                   </ItemGroup>
                 </Project>
                 """);
+            File.WriteAllText(Path.Combine(s_root, "Linked.cs"), "namespace Sample; public class LinkedInput { }");
             File.WriteAllText(
                 Path.Combine(fixtureDirectory, "LoginView.axaml.cs"),
                 "using Avalonia.Controls; namespace Sample; public partial class LoginView : Window { }");
@@ -142,6 +146,15 @@ internal static class Program
         int exitCode = 0;
         try
         {
+            if (s_importsOnly)
+            {
+                await VerifyBindingImportsAsync(
+                    SmokeApplication.Services!.GetRequiredService<MainWindowViewModel>(),
+                    desktop,
+                    SmokeApplication.Services!.GetRequiredService<CSharpSyntaxDiagnosticService>());
+                desktop.Shutdown();
+                return;
+            }
             if (s_referenceOnly)
             {
                 MainWindowViewModel referenceWorkbench = SmokeApplication.Services!.GetRequiredService<MainWindowViewModel>();
@@ -279,6 +292,7 @@ internal static class Program
             Check(!unsafeContext.IsSuccessful, "Semantic analysis accepted a mismatched root DataContext.");
 
             await VerifyUnsavedViewModelContextAsync(workbench, semanticService, axamlPath, generatedViewModelPath);
+            await VerifyMissingBindingOverlayAsync(workbench, desktop, semanticService, projectPath, axamlPath, generatedViewModelPath);
 
             string visualMarkup = generatedMarkup
                 .Replace("{Binding UserName,", "{CompiledBinding UserName,", StringComparison.Ordinal)
@@ -357,6 +371,135 @@ internal static class Program
         }
 
         desktop.Shutdown(exitCode);
+    }
+
+    private static async Task VerifyBindingImportsAsync(
+        MainWindowViewModel workbench,
+        IClassicDesktopStyleApplicationLifetime desktop,
+        CSharpSyntaxDiagnosticService semanticService)
+    {
+        string root = Path.Combine(s_root, "ImportFixture");
+        Directory.CreateDirectory(root);
+        File.Copy(Path.Combine(s_root, "Fixture", "Directory.Build.props"), Path.Combine(root, "Directory.Build.props"));
+        string projectPath = Path.Combine(root, "ImportFixture.csproj");
+        string importPath = Path.Combine(root, "Binding.props");
+        string sourcePath = Path.Combine(root, "ViewModel.cs");
+        string axamlPath = Path.Combine(root, "View.axaml");
+        const string inactive = "<Project><PropertyGroup><DefineConstants>$(DefineConstants)</DefineConstants></PropertyGroup></Project>";
+        const string active = "<Project><PropertyGroup><DefineConstants>$(DefineConstants);EXTERNAL_MEMBER</DefineConstants></PropertyGroup></Project>";
+        const string source = """
+            using CommunityToolkit.Mvvm.ComponentModel;
+            namespace Sample;
+            public partial class ViewModel : ObservableObject
+            {
+            #if EXTERNAL_MEMBER
+                public string ImportMember { get; set; } = "";
+            #endif
+            }
+            """;
+        const string markup = """
+            <Window xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:Sample" x:Class="Sample.View" x:DataType="vm:ViewModel">
+              <Window.DataContext><vm:ViewModel /></Window.DataContext>
+              <TextBox x:Name="Box" Text="saved" />
+            </Window>
+            """;
+        File.WriteAllText(projectPath, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup>
+              <Import Project="Binding.props" />
+              <ItemGroup><PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" /></ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(importPath, inactive);
+        File.WriteAllText(sourcePath, source);
+        File.WriteAllText(Path.Combine(root, "View.axaml.cs"), "namespace Sample; public partial class View { }");
+        File.WriteAllText(axamlPath, markup);
+        await BuildFixtureAsync(projectPath);
+        await workbench.OpenWorkspaceFileAsync(projectPath);
+        await workbench.EditorWorkspace.OpenOrActivateAsync(axamlPath);
+        var designer = workbench.AxamlDesigner;
+        designer.SelectedNode = designer.PreviewRoot!.StableName == "Box"
+            ? designer.PreviewRoot
+            : designer.PreviewRoot.Children.Single(node => node.StableName == "Box");
+        designer.SetBindingContext([]);
+        var row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        row.NewMemberName = "ImportMember";
+        Task pending = designer.ApplyBindingRowAsync(row);
+        WorkspaceFileChangeReviewDialog review = await WaitForReviewAsync(desktop, pending, workbench);
+        await File.WriteAllTextAsync(importPath, active);
+        Click(review, "Apply 2 change(s)");
+        bool blocked = !pending.IsCompleted && desktop.Windows.Contains(review);
+        if (blocked)
+        {
+            Click(review, "Cancel");
+        }
+        await pending.WaitAsync(TimeSpan.FromMinutes(2));
+        bool applied = (await File.ReadAllTextAsync(sourcePath)).Contains("partial string ImportMember", StringComparison.Ordinal);
+        if (!blocked)
+        {
+            Check(workbench.WorkspaceFileChangeService.Undo(), "Could not undo import reproduction.");
+        }
+        Check(blocked && !applied && await File.ReadAllTextAsync(sourcePath) == source
+            && await File.ReadAllTextAsync(axamlPath) == markup,
+            $"Changed DefineConstants import was accepted after semantic analysis: blocked={blocked}, generated={applied}.");
+
+        await semanticService.RefreshProjectContextAsync(projectPath);
+        AxamlMvvmSemanticResolution activeResolution = await semanticService.AnalyzeAxamlMvvmAsync(
+            markup, axamlPath, workbench.Workspace!, CancellationToken.None, allowExistingRuntimeDataContext: true);
+        Check(activeResolution.IsSuccessful && activeResolution.ViewModelMembers.Any(member => member.Name == "ImportMember"),
+            "The changed imported constant did not expose the conditional member.");
+        await File.WriteAllTextAsync(importPath, inactive);
+        await semanticService.RefreshProjectContextAsync(projectPath);
+        designer.SetBindingContext([]);
+        row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        row.NewMemberName = "ImportMember";
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PropertyInfo gate = typeof(MainWindowViewModel).GetProperty(
+            "BindingApplyResultAwaiter", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        gate.SetValue(workbench, (Func<AxamlMvvmSemanticResolution, Task<AxamlMvvmSemanticResolution>>)(async result =>
+        {
+            Check(result.IsSuccessful && result.ViewModelMembers.All(member => member.Name != "ImportMember"),
+                "The gated semantic result did not use the inactive import.");
+            started.TrySetResult();
+            await release.Task;
+            return result;
+        }));
+        try
+        {
+            pending = designer.ApplyBindingRowAsync(row);
+            await started.Task.WaitAsync(TimeSpan.FromMinutes(2));
+            await File.WriteAllTextAsync(importPath, active);
+            release.TrySetResult();
+            await pending.WaitAsync(TimeSpan.FromMinutes(2));
+            Check(!desktop.Windows.OfType<WorkspaceFileChangeReviewDialog>().Any()
+                && await File.ReadAllTextAsync(sourcePath) == source
+                && await File.ReadAllTextAsync(axamlPath) == markup,
+                "A post-analysis import edit reached review or changed files.");
+        }
+        finally
+        {
+            release.TrySetResult();
+            gate.SetValue(workbench, null);
+            await File.WriteAllTextAsync(importPath, inactive);
+        }
+
+        designer.SetBindingContext([]);
+        row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        row.NewMemberName = "FreshMember";
+        pending = designer.ApplyBindingRowAsync(row);
+        review = await WaitForReviewAsync(desktop, pending, workbench);
+        Click(review, "Apply 2 change(s)");
+        await pending.WaitAsync(TimeSpan.FromMinutes(2));
+        Check((await File.ReadAllTextAsync(sourcePath)).Contains("FreshMember", StringComparison.Ordinal)
+            && workbench.WorkspaceFileChangeService.Undo()
+            && await File.ReadAllTextAsync(sourcePath) == source
+            && await File.ReadAllTextAsync(axamlPath) == markup
+            && workbench.WorkspaceFileChangeService.Redo(),
+            "An unchanged import did not permit normal apply and undo/redo.");
+        Console.WriteLine("Binding imports: changed constants rejected after semantic result and during review; fresh apply and undo/redo verified.");
     }
 
     private static async Task VerifyReferencedViewModelContextAsync(
@@ -1107,6 +1250,302 @@ internal static class Program
             window.DataContext = null;
             window.Close();
         }
+    }
+
+    private static async Task VerifyMissingBindingOverlayAsync(
+        MainWindowViewModel workbench,
+        IClassicDesktopStyleApplicationLifetime desktop,
+        CSharpSyntaxDiagnosticService semanticService,
+        string projectPath,
+        string axamlPath,
+        string viewModelPath)
+    {
+        string path = Path.Combine(Path.GetDirectoryName(axamlPath)!, "LoginViewViewModel.Overlay.cs");
+        string disk = "namespace Sample; public partial class LoginViewViewModel { }";
+        string externalPath = Path.Combine(Path.GetDirectoryName(axamlPath)!, "LoginViewViewModel.External.cs");
+        string overlayText = disk.Replace("{ }", "{ public string OverlayExisting { get; set; } = \"\"; }", StringComparison.Ordinal);
+        string markup = workbench.Editor.Text;
+        byte[] sourceBytes = await File.ReadAllBytesAsync(viewModelPath);
+        await File.WriteAllTextAsync(path, disk);
+        await File.WriteAllTextAsync(externalPath, disk);
+        await semanticService.RefreshProjectContextAsync(projectPath);
+        await workbench.EditorWorkspace.OpenOrActivateAsync(path);
+        EditorTabViewModel overlay = workbench.EditorWorkspace.ActiveTab;
+        overlay.Editor.Text = overlayText;
+        await workbench.EditorWorkspace.OpenOrActivateAsync(axamlPath);
+        var designer = workbench.AxamlDesigner;
+        designer.SelectedNode = designer.PreviewRoot!.Children.Single(node => node.StableName == "UserNameTextBox");
+        var row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        await WaitUntilAsync(() => row.AvailableMembers.Contains("OverlayExisting"), "partial C# overlay refresh");
+        designer.SetBindingContext([]);
+        row.NewMemberName = "OverlayExisting";
+        await designer.ApplyBindingRowAsync(row).WaitAsync(TimeSpan.FromMinutes(2));
+        Check(workbench.Editor.Text.Contains("{Binding OverlayExisting", StringComparison.Ordinal)
+            && !desktop.Windows.OfType<WorkspaceFileChangeReviewDialog>().Any(),
+            $"An existing unsaved partial member was not reused: {row.Diagnostic}");
+        designer.UndoCommand.Execute(null);
+        Check(workbench.Editor.Text == markup, "Overlay binding undo did not restore AXAML.");
+        row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PropertyInfo gate = typeof(MainWindowViewModel).GetProperty(
+            "BindingApplyResultAwaiter", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        gate.SetValue(workbench, (Func<AxamlMvvmSemanticResolution, Task<AxamlMvvmSemanticResolution>>)(async result =>
+        {
+            started.TrySetResult();
+            await release.Task;
+            return result;
+        }));
+        try
+        {
+            designer.SetBindingContext([]);
+            row.NewMemberName = "LateNewMember";
+            Task applying = designer.ApplyBindingRowAsync(row);
+            await started.Task.WaitAsync(TimeSpan.FromMinutes(2));
+            overlay.Editor.Text = overlayText + "\n";
+            overlay.Editor.Text = overlayText;
+            await WaitUntilAsync(() => row.AvailableMembers.Contains("OverlayExisting"),
+                "newer C# context before releasing old apply result");
+            release.TrySetResult();
+            await applying.WaitAsync(TimeSpan.FromMinutes(2));
+            Check(workbench.Editor.Text == markup
+                && !desktop.Windows.OfType<WorkspaceFileChangeReviewDialog>().Any(),
+                "A post-computation C# ABA request reached review or changed AXAML.");
+        }
+        finally
+        {
+            release.TrySetResult();
+            gate.SetValue(workbench, null);
+        }
+
+        foreach (string scenario in new[] { "options", "tab" })
+        {
+            if (scenario == "tab")
+            {
+                overlay.Editor.Text = overlayText + "\n";
+                overlay.Editor.Text = overlayText;
+            }
+            await WaitUntilAsync(() => row.AvailableMembers.Contains("OverlayExisting"), $"{scenario} context refresh");
+            designer.SetBindingContext([]);
+            row.NewMemberName = "Pending" + scenario;
+            TaskCompletionSource scenarioStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource scenarioRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            gate.SetValue(workbench, (Func<AxamlMvvmSemanticResolution, Task<AxamlMvvmSemanticResolution>>)(async result =>
+            {
+                scenarioStarted.TrySetResult();
+                await scenarioRelease.Task;
+                return result;
+            }));
+            try
+            {
+                Task applying = designer.ApplyBindingRowAsync(row);
+                await scenarioStarted.Task.WaitAsync(TimeSpan.FromMinutes(2));
+                if (scenario == "options")
+                {
+                    var originalMode = row.BindingMode;
+                    var originalTrigger = row.UpdateSourceTrigger;
+                    row.BindingMode = AxamlBindingMode.OneWay;
+                    row.BindingMode = originalMode;
+                    row.UpdateSourceTrigger = AxamlBindingUpdateSourceTrigger.LostFocus;
+                    row.UpdateSourceTrigger = originalTrigger;
+                }
+                else
+                {
+                    await workbench.EditorWorkspace.OpenOrActivateAsync(path);
+                    await workbench.EditorWorkspace.OpenOrActivateAsync(axamlPath);
+                    await WaitUntilAsync(() => designer.BindingRows.Single(binding => binding.PropertyName == "Text")
+                        .AvailableMembers.Contains("OverlayExisting"),
+                        "newer tab context before releasing old apply result");
+                }
+
+                scenarioRelease.TrySetResult();
+                await applying.WaitAsync(TimeSpan.FromMinutes(2));
+                Check(workbench.Editor.Text == markup
+                    && !desktop.Windows.OfType<WorkspaceFileChangeReviewDialog>().Any(),
+                    $"A post-computation {scenario} ABA request reached review or changed AXAML.");
+            }
+            finally
+            {
+                scenarioRelease.TrySetResult();
+                gate.SetValue(workbench, null);
+            }
+            row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        }
+
+        await WaitUntilAsync(() => row.AvailableMembers.Contains("OverlayExisting"), "C# context after ABA");
+        designer.SetBindingContext([]);
+        row.NewMemberName = "ReviewNewMember";
+        Task reviewTask = designer.ApplyBindingRowAsync(row);
+        WorkspaceFileChangeReviewDialog review = await WaitForReviewAsync(desktop, reviewTask, workbench);
+        overlay.Editor.Text = overlayText + "\n";
+        overlay.Editor.Text = overlayText;
+        Click(review, "Apply 2 change(s)");
+        Check(!reviewTask.IsCompleted && desktop.Windows.Contains(review),
+            "An ABA context change was accepted during review.");
+        Click(review, "Cancel");
+        await reviewTask.WaitAsync(TimeSpan.FromMinutes(2));
+        byte[] currentSourceBytes = await File.ReadAllBytesAsync(viewModelPath);
+        Check(workbench.Editor.Text == markup
+            && overlay.Editor.Text == overlayText
+            && await File.ReadAllTextAsync(path) == disk
+            && sourceBytes.SequenceEqual(currentSourceBytes),
+            "The stale binding review changed an editor or source file.");
+
+        await WaitUntilAsync(() => row.AvailableMembers.Contains("OverlayExisting"), "C# context after review");
+        designer.SetBindingContext([]);
+        row.NewMemberName = "DiskConflictMember";
+        Task conflictTask = designer.ApplyBindingRowAsync(row);
+        WorkspaceFileChangeReviewDialog conflictReview = await WaitForReviewAsync(desktop, conflictTask, workbench);
+        string externalSource = await File.ReadAllTextAsync(viewModelPath) + "\n// external change\n";
+        await File.WriteAllTextAsync(viewModelPath, externalSource);
+        Click(conflictReview, "Apply 2 change(s)");
+        Check(!conflictTask.IsCompleted && desktop.Windows.Contains(conflictReview)
+            && await File.ReadAllTextAsync(viewModelPath) == externalSource
+            && workbench.Editor.Text == markup,
+            "The review overwrote a conflicting external source change.");
+        Click(conflictReview, "Cancel");
+        await conflictTask.WaitAsync(TimeSpan.FromMinutes(2));
+        await File.WriteAllBytesAsync(viewModelPath, sourceBytes);
+
+        overlay.Editor.Text = overlayText + "\n";
+        overlay.Editor.Text = overlayText;
+        await WaitUntilAsync(() => designer.BindingRows.Single(binding => binding.PropertyName == "Text")
+            .AvailableMembers.Contains("OverlayExisting"), "C# context before external partial review");
+        row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        designer.SetBindingContext([]);
+        row.NewMemberName = "ExternalExisting";
+        Task externalTask = designer.ApplyBindingRowAsync(row);
+        WorkspaceFileChangeReviewDialog externalReview = await WaitForReviewAsync(desktop, externalTask, workbench);
+        string externalPartial = disk.Replace("{ }", "{ public string ExternalExisting { get; set; } = \"\"; }", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(externalPath, externalPartial);
+        Click(externalReview, "Apply 2 change(s)");
+        bool blocked = !externalTask.IsCompleted && desktop.Windows.Contains(externalReview);
+        if (blocked)
+        {
+            Click(externalReview, "Cancel");
+        }
+        await externalTask.WaitAsync(TimeSpan.FromMinutes(2));
+        string resultingSource = await File.ReadAllTextAsync(viewModelPath);
+        currentSourceBytes = await File.ReadAllBytesAsync(viewModelPath);
+        bool unchanged = sourceBytes.SequenceEqual(currentSourceBytes)
+            && workbench.Editor.Text == markup
+            && await File.ReadAllTextAsync(externalPath) == externalPartial;
+        if (!blocked)
+        {
+            Check(workbench.WorkspaceFileChangeService.Undo(), "Could not undo the external partial reproduction.");
+        }
+        await File.WriteAllTextAsync(externalPath, disk);
+        Check(blocked && unchanged,
+            $"External non-open partial edit was accepted: blocked={blocked}, generated duplicate={resultingSource.Contains("ExternalExisting", StringComparison.Ordinal)}.");
+
+        string linkedPath = Path.Combine(s_root, "Linked.cs");
+        string linkedText = await File.ReadAllTextAsync(linkedPath);
+        string addedPath = Path.Combine(Path.GetDirectoryName(axamlPath)!, "AddedDuringReview.cs");
+        foreach (string scenario in new[] { "added", "removed", "linked" })
+        {
+            overlay.Editor.Text = overlayText + "\n";
+            overlay.Editor.Text = overlayText;
+            await WaitUntilAsync(() => designer.BindingRows.Single(binding => binding.PropertyName == "Text")
+                .AvailableMembers.Contains("OverlayExisting"), $"{scenario} review context");
+            designer.SetBindingContext([]);
+            row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+            row.NewMemberName = "External" + scenario;
+            Task pendingReview = designer.ApplyBindingRowAsync(row);
+            WorkspaceFileChangeReviewDialog inputReview = await WaitForReviewAsync(desktop, pendingReview, workbench);
+            if (scenario == "added")
+            {
+                await File.WriteAllTextAsync(addedPath, "namespace Sample; public partial class LoginViewViewModel { public string Externaladded { get; set; } = \"\"; }");
+            }
+            else if (scenario == "removed")
+            {
+                File.Delete(externalPath);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(linkedPath, linkedText + "\n// external edit");
+            }
+
+            Click(inputReview, "Apply 2 change(s)");
+            Check(!pendingReview.IsCompleted && desktop.Windows.Contains(inputReview),
+                $"The {scenario} semantic input change was accepted.");
+            Click(inputReview, "Cancel");
+            await pendingReview.WaitAsync(TimeSpan.FromMinutes(2));
+            currentSourceBytes = await File.ReadAllBytesAsync(viewModelPath);
+            Check(sourceBytes.SequenceEqual(currentSourceBytes) && workbench.Editor.Text == markup,
+                $"The {scenario} semantic input change caused source or AXAML changes.");
+            if (scenario == "added")
+            {
+                File.Delete(addedPath);
+            }
+            else if (scenario == "removed")
+            {
+                await File.WriteAllTextAsync(externalPath, disk);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(linkedPath, linkedText);
+            }
+        }
+
+        overlay.Editor.Text = overlayText + "\n";
+        overlay.Editor.Text = overlayText;
+        await WaitUntilAsync(() => designer.BindingRows.Single(binding => binding.PropertyName == "Text")
+            .AvailableMembers.Contains("OverlayExisting"), "external post-result context");
+        designer.SetBindingContext([]);
+        row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        row.NewMemberName = "ExternalExisting";
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        gate.SetValue(workbench, (Func<AxamlMvvmSemanticResolution, Task<AxamlMvvmSemanticResolution>>)(async result =>
+        {
+            started.TrySetResult();
+            await release.Task;
+            return result;
+        }));
+        try
+        {
+            Task applying = designer.ApplyBindingRowAsync(row);
+            await started.Task.WaitAsync(TimeSpan.FromMinutes(2));
+            await File.WriteAllTextAsync(externalPath, externalPartial);
+            release.TrySetResult();
+            await applying.WaitAsync(TimeSpan.FromMinutes(2));
+            currentSourceBytes = await File.ReadAllBytesAsync(viewModelPath);
+            Check(workbench.Editor.Text == markup && sourceBytes.SequenceEqual(currentSourceBytes)
+                && await File.ReadAllTextAsync(externalPath) == externalPartial
+                && !desktop.Windows.OfType<WorkspaceFileChangeReviewDialog>().Any(),
+                "A post-computation external partial change reached review or modified files.");
+        }
+        finally
+        {
+            release.TrySetResult();
+            gate.SetValue(workbench, null);
+            await File.WriteAllTextAsync(externalPath, disk);
+        }
+
+        await workbench.EditorWorkspace.OpenOrActivateAsync(viewModelPath);
+        EditorTabViewModel sourceTab = workbench.EditorWorkspace.ActiveTab;
+        string savedSource = sourceTab.Editor.Text;
+        string dirtySource = savedSource + "\n// unsaved target edit\n";
+        sourceTab.Editor.Text = dirtySource;
+        await workbench.EditorWorkspace.OpenOrActivateAsync(axamlPath);
+        await WaitUntilAsync(() => designer.BindingRows.Single(binding => binding.PropertyName == "Text")
+            .AvailableMembers.Contains("OverlayExisting"), "dirty target context");
+        designer.SetBindingContext([]);
+        row = designer.BindingRows.Single(binding => binding.PropertyName == "Text");
+        row.NewMemberName = "DirtyTargetMember";
+        await designer.ApplyBindingRowAsync(row).WaitAsync(TimeSpan.FromMinutes(2));
+        currentSourceBytes = await File.ReadAllBytesAsync(viewModelPath);
+        Check(sourceTab.Editor.Text == dirtySource
+            && sourceBytes.SequenceEqual(currentSourceBytes)
+            && workbench.Editor.Text == markup
+            && !desktop.Windows.OfType<WorkspaceFileChangeReviewDialog>().Any(),
+            "A dirty target source buffer was overwritten or offered for review.");
+        sourceTab.Editor.Text = savedSource;
+        workbench.EditorWorkspace.TryClose(sourceTab);
+        overlay.Editor.Text = disk;
+        workbench.EditorWorkspace.TryClose(overlay);
+        Console.WriteLine("Missing binding: partial reuse, C# ABA, dirty target and external C# review conflicts verified.");
     }
 
     private static async Task VerifyVisualBindingAsync(
