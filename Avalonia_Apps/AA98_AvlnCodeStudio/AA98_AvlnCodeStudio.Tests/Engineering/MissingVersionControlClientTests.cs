@@ -33,6 +33,152 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class MissingVersionControlClientTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GitStatusFailure_ReportsErrorAndRecoversWithoutDiscardingWorkspace(bool malformed)
+    {
+        await WithWorkspaceAsync(async (root, solution, file) =>
+        {
+            Directory.Delete(Path.Combine(root, ".svn"));
+            Directory.CreateDirectory(Path.Combine(root, ".git"));
+            IGitCommandRunner runner = Substitute.For<IGitCommandRunner>();
+            bool failure = true;
+            runner.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    string args = call.ArgAt<string>(1);
+                    return Task.FromResult(args.StartsWith("rev-parse --show-toplevel", StringComparison.Ordinal)
+                        ? new GitCommandResult { StandardOutput = root }
+                        : args.StartsWith("branch", StringComparison.Ordinal)
+                            ? new GitCommandResult { StandardOutput = "main" }
+                            : failure
+                                ? malformed
+                                    ? new GitCommandResult { StandardOutput = "R  destination\0" }
+                                    : new GitCommandResult { ExitCode = 128, StandardError = "secret credential" }
+                                : new GitCommandResult());
+                });
+            MainWindowViewModel host = CreateGitHost(runner);
+            await host.OpenWorkspaceFileAsync(solution);
+
+            Assert.AreEqual(solution, host.Workspace?.EntryPath);
+            Assert.IsNull(host.VersionControlStatus);
+            StringAssert.Contains(host.VersionControlSummary, "Git status");
+            StringAssert.Contains(host.Editor.NotificationText, "Git status");
+            Assert.IsFalse(host.VersionControlSummary.Contains("secret credential", StringComparison.Ordinal));
+            await host.EditorWorkspace.OpenOrActivateAsync(file);
+            Assert.AreEqual(file, host.EditorWorkspace.ActiveTab.FilePath);
+            Assert.AreEqual("still available", host.Editor.Text);
+            Assert.AreEqual("still available", await File.ReadAllTextAsync(file));
+
+            failure = false;
+            await host.OpenWorkspaceFileAsync(solution);
+            Assert.IsNull(host.VersionControlError);
+            Assert.IsNotNull(host.VersionControlStatus);
+            Assert.IsFalse(host.VersionControlStatus.HasLocalChanges);
+            Assert.AreEqual(0, host.VersionControlStatus.Changes.Count);
+            Assert.IsFalse(host.Editor.NotificationText.Contains("Git status", StringComparison.Ordinal));
+
+            failure = true;
+            await host.OpenWorkspaceFileAsync(solution);
+            Assert.IsNotNull(host.VersionControlError);
+            Directory.CreateDirectory(Path.Combine(root, ".svn"));
+            await host.OpenWorkspaceFileAsync(solution);
+            Assert.IsNull(host.VersionControlError);
+            Assert.IsFalse(host.VersionControlStatus!.IsRepositoryRootDiscovered);
+        });
+    }
+
+    [TestMethod]
+    public async Task GitStatusFailure_WithCancellationDoesNotPublishError()
+    {
+        await WithWorkspaceAsync(async (root, solution, _) =>
+        {
+            Directory.Delete(Path.Combine(root, ".svn"));
+            Directory.CreateDirectory(Path.Combine(root, ".git"));
+            using CancellationTokenSource cancellation = new();
+            IGitCommandRunner runner = Substitute.For<IGitCommandRunner>();
+            runner.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    string args = call.ArgAt<string>(1);
+                    if (args.StartsWith("rev-parse --show-toplevel", StringComparison.Ordinal))
+                    {
+                        return Task.FromResult(new GitCommandResult { StandardOutput = root });
+                    }
+                    if (args.StartsWith("branch", StringComparison.Ordinal))
+                    {
+                        return Task.FromResult(new GitCommandResult { StandardOutput = "main" });
+                    }
+                    cancellation.Cancel();
+                    return Task.FromResult(new GitCommandResult { ExitCode = 128 });
+                });
+            MainWindowViewModel host = CreateGitHost(runner);
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+                () => host.OpenWorkspaceFileAsync(solution, cancellation.Token));
+            Assert.AreEqual(solution, host.Workspace?.EntryPath);
+            Assert.IsNull(host.VersionControlError);
+            Assert.IsNull(host.VersionControlStatus);
+        });
+    }
+
+    [TestMethod]
+    public async Task OlderGitStatusFailure_DoesNotReplaceNewWorkspaceStatus()
+    {
+        await WithWorkspaceAsync(async (root, solution, _) =>
+        {
+            Directory.Delete(Path.Combine(root, ".svn"));
+            Directory.CreateDirectory(Path.Combine(root, ".git"));
+            string newerRoot = Path.Combine(root, "newer");
+            Directory.CreateDirectory(Path.Combine(newerRoot, ".git"));
+            string newerSolution = Path.Combine(newerRoot, "Newer.slnx");
+            await File.WriteAllTextAsync(newerSolution, "<Solution><Project Path=\"App.csproj\" /></Solution>");
+            await File.WriteAllTextAsync(Path.Combine(newerRoot, "App.csproj"), "<Project />");
+            TaskCompletionSource<GitCommandResult> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            IGitCommandRunner runner = Substitute.For<IGitCommandRunner>();
+            runner.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    string directory = call.ArgAt<string>(0);
+                    string args = call.ArgAt<string>(1);
+                    if (args.StartsWith("rev-parse --show-toplevel", StringComparison.Ordinal))
+                    {
+                        return Task.FromResult(new GitCommandResult { StandardOutput = directory == newerRoot ? newerRoot : root });
+                    }
+                    if (args.StartsWith("branch", StringComparison.Ordinal))
+                    {
+                        return Task.FromResult(new GitCommandResult { StandardOutput = "main" });
+                    }
+                    return directory == root ? pending.Task : Task.FromResult(new GitCommandResult());
+                });
+            MainWindowViewModel host = CreateGitHost(runner);
+            Task older = host.OpenWorkspaceFileAsync(solution);
+            await host.OpenWorkspaceFileAsync(newerSolution);
+            pending.SetResult(new GitCommandResult { ExitCode = 128 });
+            await older;
+
+            Assert.AreEqual(newerSolution, host.Workspace?.EntryPath);
+            Assert.IsNull(host.VersionControlError);
+            Assert.AreEqual(newerRoot, host.VersionControlStatus?.RepositoryRootPath);
+            Assert.IsFalse(host.VersionControlStatus!.HasLocalChanges);
+        });
+    }
+
+    private static MainWindowViewModel CreateGitHost(IGitCommandRunner runner)
+    {
+        TestEditorComponentFactory factory = new();
+        IAvaloniaEditorComponent editor = factory.Create();
+        ISvnCommandRunner svnRunner = Substitute.For<ISvnCommandRunner>();
+        svnRunner.RunAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SvnCommandResult { ExitCode = 1 }));
+        return new MainWindowViewModel(editor, new PlanningExplorerViewModel(new MarkdownPlanningReader()),
+            new DiagnosticCollectionViewModel(), null, null,
+            versionControlService: new WorkspaceVersionControlService(
+                new GitVersionControlService(runner),
+                new SvnVersionControlService(svnRunner), new NullVersionControlService()),
+            editorWorkspace: new EditorDocumentWorkspace(editor, factory));
+    }
+
+    [TestMethod]
     public async Task MissingSvnExecutable_LeavesWorkspaceAndExplorerUsableAndReportsError()
     {
         await WithWorkspaceAsync(async (root, solution, file) =>

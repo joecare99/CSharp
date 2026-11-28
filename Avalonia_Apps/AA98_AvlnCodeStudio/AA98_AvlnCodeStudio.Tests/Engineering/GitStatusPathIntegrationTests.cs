@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using AA98_AvlnCodeStudio.Base.Versioning.Models;
+using AA98_AvlnCodeStudio.Base.Versioning.Services;
 using AA98_AvlnCodeStudio.Versioning.Git.Services;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -164,6 +165,13 @@ public sealed class GitStatusPathIntegrationTests
                 AssertChange(status, "quote\" back\\slash\nline.txt", VersionControlChangeKind.Added, staged: false, ignored: false);
             }
             Assert.AreEqual(OperatingSystem.IsLinux() ? 5 : 4, status.Changes.Count);
+
+            await File.WriteAllTextAsync(Path.Combine(root, ".git", "index"), "broken index");
+            GitCommandResult failed = await new GitCommandRunner().RunAsync(root, "status --porcelain=v1 -z --ignored");
+            Assert.AreNotEqual(0, failed.ExitCode);
+            await Assert.ThrowsExactlyAsync<VersionControlStatusException>(
+                () => new GitVersionControlService(new GitCommandRunner()).GetStatusAsync(
+                    new VersionControlStatusRequest { RepositoryContextPath = root }));
         }
         finally
         {

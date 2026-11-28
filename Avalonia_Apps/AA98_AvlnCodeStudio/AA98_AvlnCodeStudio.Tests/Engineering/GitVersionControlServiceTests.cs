@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using AA98_AvlnCodeStudio.Base.Versioning.Models;
+using AA98_AvlnCodeStudio.Base.Versioning.Services;
 using AA98_AvlnCodeStudio.Versioning.Git.Services;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NSubstitute;
@@ -17,6 +18,105 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 [TestClass]
 public class GitVersionControlServiceTests
 {
+    [TestMethod]
+    [DataRow("R  new\0")]
+    [DataRow("R  new\0old")]
+    [DataRow("?? file")]
+    [DataRow("!! ignored\0bad\0")]
+    [DataRow("ZZ file\0")]
+    [DataRow("   file\0")]
+    [DataRow("?? \0")]
+    [DataRow("\0")]
+    [DataRow("?? file\0\0")]
+    [DataRow("!! ignored\0R  new\0")]
+    public async Task GetStatusAsync_RejectsMalformedStatus(string output)
+    {
+        string root = Path.GetFullPath(".");
+        IGitCommandRunner runner = StatusRunner(root, new GitCommandResult { StandardOutput = output });
+        VersionControlStatusException error = await Assert.ThrowsExactlyAsync<VersionControlStatusException>(
+            () => new GitVersionControlService(runner).GetStatusAsync(new VersionControlStatusRequest { RepositoryRootPath = root }));
+        StringAssert.Contains(error.Message, "invalid or incomplete");
+        Assert.IsFalse(error.Message.Contains(output, StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task GetStatusAsync_StatusFailureIsExplicitAndDoesNotExposeStderr()
+    {
+        string root = Path.GetFullPath(".");
+        IGitCommandRunner runner = StatusRunner(root, new GitCommandResult
+        {
+            ExitCode = 128,
+            StandardError = "secret credential",
+            StandardOutput = "?? file\0",
+        });
+        VersionControlStatusException error = await Assert.ThrowsExactlyAsync<VersionControlStatusException>(
+            () => new GitVersionControlService(runner).GetStatusAsync(new VersionControlStatusRequest { RepositoryRootPath = root }));
+        StringAssert.Contains(error.Message, "Git status failed");
+        Assert.IsFalse(error.ToString().Contains("secret credential", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task GetStatusAsync_CancellationWinsOverStatusFailure()
+    {
+        string root = Path.GetFullPath(".");
+        using CancellationTokenSource cancellation = new();
+        IGitCommandRunner runner = StatusRunner(root, new GitCommandResult());
+        runner.RunAsync(root, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cancellation.Cancel();
+                return Task.FromResult(new GitCommandResult { ExitCode = 128 });
+            });
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+            () => new GitVersionControlService(runner).GetStatusAsync(
+                new VersionControlStatusRequest { RepositoryRootPath = root }, cancellation.Token));
+    }
+
+    [TestMethod]
+    public async Task GetStatusAsync_PropagatesRunnerCancellation()
+    {
+        string root = Path.GetFullPath(".");
+        using CancellationTokenSource cancellation = new();
+        IGitCommandRunner runner = StatusRunner(root, new GitCommandResult());
+        runner.RunAsync(root, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cancellation.Cancel();
+                return Task.FromCanceled<GitCommandResult>(cancellation.Token);
+            });
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
+            () => new GitVersionControlService(runner).GetStatusAsync(
+                new VersionControlStatusRequest { RepositoryRootPath = root }, cancellation.Token));
+    }
+
+    [TestMethod]
+    public async Task GetStatusAsync_AcceptsConflictAndCopyRecords()
+    {
+        string root = Path.GetFullPath(".");
+        IGitCommandRunner runner = StatusRunner(root, new GitCommandResult
+        {
+            StandardOutput = "UU conflict\0AU added\0DD deleted\0C  copy\0source\0!! ignored\0",
+        });
+        VersionControlStatus status = await new GitVersionControlService(runner)
+            .GetStatusAsync(new VersionControlStatusRequest { RepositoryRootPath = root });
+        Assert.IsTrue(status.HasLocalChanges);
+        Assert.AreEqual(5, status.Changes.Count);
+        Assert.AreEqual(VersionControlChangeKind.Copied, status.Changes[3].ChangeKind);
+        Assert.AreEqual("source", status.Changes[3].PreviousPath);
+    }
+
+    private static IGitCommandRunner StatusRunner(string root, GitCommandResult result)
+    {
+        IGitCommandRunner runner = Substitute.For<IGitCommandRunner>();
+        runner.RunAsync(root, "rev-parse --show-toplevel", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new GitCommandResult { StandardOutput = root }));
+        runner.RunAsync(root, "branch --show-current", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new GitCommandResult { StandardOutput = "main" }));
+        runner.RunAsync(root, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(result));
+        return runner;
+    }
+
     /// <summary>
     /// Verifies that a discovered branch repository is mapped to the shared versioning contract.
     /// </summary>
