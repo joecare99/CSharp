@@ -396,7 +396,7 @@ public partial class ImageEditorControl : UserControl
             ImageSurface.Focus();
             e.Pointer.Capture(ImageSurface);
             if (!ReferenceEquals(e.Pointer.Captured, ImageSurface)) { CancelBrush(); return; }
-            if (_lining || _rectangle) LinePreview.SetPreview(_brushLast, _brushLast, brushDocument.PixelSize, _rectangle);
+            if (_lining || _rectangle) LinePreview.SetPreview(_brushLast, _brushLast, brushDocument.PixelSize, _rectangle, _ellipse);
             e.Handled = true;
             return;
         }
@@ -464,7 +464,7 @@ public partial class ImageEditorControl : UserControl
             {
                 Point point = e.GetPosition(ImageSurface);
                 if (!ValidBrushPoint(point) || !ReferenceEquals(_editor?.ActiveDocument, _brushDocument)) CancelBrush();
-                else LinePreview.SetPreview(_brushLast, point, _brushDocument!.PixelSize, _rectangle);
+                else LinePreview.SetPreview(_brushLast, point, _brushDocument!.PixelSize, _rectangle, _ellipse);
             }
             else ContinueBrush(e.GetPosition(ImageSurface));
             e.Handled = true;

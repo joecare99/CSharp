@@ -32,6 +32,8 @@
 		  <CheckBox x:Name="RectangleMode" VerticalAlignment="Center" Content="Rectangle"
 					IsEnabled="{Binding HasDocument}" />
 		  <CheckBox x:Name="EllipseMode" VerticalAlignment="Center" Content="Ellipse"
+					ToolTip.Tip="Drag to place an ellipse. The outline is a position guide, not a pixel, opacity or size preview."
+					AutomationProperties.HelpText="Drag to place an ellipse. The outline is a position guide, not a pixel, opacity or size preview."
 					IsEnabled="{Binding HasDocument}" />
 		  <CheckBox x:Name="FilledRectangleMode" VerticalAlignment="Center" Content="Fill rectangle / ellipse (ignores size)"
 					IsEnabled="{Binding HasDocument}" />
