@@ -21,6 +21,9 @@ public class GitVersionControlServiceTests
     [TestMethod]
     [DataRow("R  new\0")]
     [DataRow("R  new\0old")]
+    [DataRow("R  new\0M  source.txt")]
+    [DataRow("C  copy\0M  source.txt")]
+    [DataRow("C  copy\0\0")]
     [DataRow("?? file")]
     [DataRow("!! ignored\0bad\0")]
     [DataRow("ZZ file\0")]
@@ -103,6 +106,44 @@ public class GitVersionControlServiceTests
         Assert.AreEqual(5, status.Changes.Count);
         Assert.AreEqual(VersionControlChangeKind.Copied, status.Changes[3].ChangeKind);
         Assert.AreEqual("source", status.Changes[3].PreviousPath);
+    }
+
+    [TestMethod]
+    public async Task GetStatusAsync_TreatsStatusLookingRenameAndCopySourcesAsPaths()
+    {
+        string root = Path.GetFullPath(".");
+        IGitCommandRunner runner = StatusRunner(root, new GitCommandResult
+        {
+            StandardOutput = "R  renamed\0M  source.txt\0C  copied\0R  another.txt\0?? next.txt\0",
+        });
+        VersionControlStatus status = await new GitVersionControlService(runner)
+            .GetStatusAsync(new VersionControlStatusRequest { RepositoryRootPath = root });
+
+        Assert.AreEqual(3, status.Changes.Count);
+        Assert.AreEqual("renamed", status.Changes[0].Path);
+        Assert.AreEqual("M  source.txt", status.Changes[0].PreviousPath);
+        Assert.AreEqual(VersionControlChangeKind.Renamed, status.Changes[0].ChangeKind);
+        Assert.AreEqual("copied", status.Changes[1].Path);
+        Assert.AreEqual("R  another.txt", status.Changes[1].PreviousPath);
+        Assert.AreEqual(VersionControlChangeKind.Copied, status.Changes[1].ChangeKind);
+        Assert.AreEqual("next.txt", status.Changes[2].Path);
+        Assert.AreEqual(VersionControlChangeKind.Added, status.Changes[2].ChangeKind);
+    }
+
+    [TestMethod]
+    [DataRow("R  destination\0M  source.txt\0", VersionControlChangeKind.Renamed)]
+    [DataRow("C  destination\0M  source.txt\0", VersionControlChangeKind.Copied)]
+    public async Task GetStatusAsync_AcceptsCompletePairWhoseSourceLooksLikeARecord(string output, VersionControlChangeKind kind)
+    {
+        string root = Path.GetFullPath(".");
+        IGitCommandRunner runner = StatusRunner(root, new GitCommandResult { StandardOutput = output });
+        VersionControlStatus status = await new GitVersionControlService(runner)
+            .GetStatusAsync(new VersionControlStatusRequest { RepositoryRootPath = root });
+
+        Assert.AreEqual(1, status.Changes.Count);
+        Assert.AreEqual("destination", status.Changes[0].Path);
+        Assert.AreEqual("M  source.txt", status.Changes[0].PreviousPath);
+        Assert.AreEqual(kind, status.Changes[0].ChangeKind);
     }
 
     private static IGitCommandRunner StatusRunner(string root, GitCommandResult result)

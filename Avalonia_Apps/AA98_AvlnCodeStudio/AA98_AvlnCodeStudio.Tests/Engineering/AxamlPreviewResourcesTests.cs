@@ -19,6 +19,44 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class AxamlPreviewResourcesTests
 {
     [TestMethod]
+    public void TextBlockLineSpacing_UsesNativeDefaultAndSafeLiterals()
+    {
+        AxamlPreviewService service = new();
+        double nativeDefault = new TextBlock().LineSpacing;
+        Assert.AreEqual(0d, nativeDefault);
+        foreach ((string markup, double expected, bool readOnly, bool invalid) in new[]
+        {
+            ("<TextBlock />", nativeDefault, false, false),
+            ("<TextBlock LineSpacing='2.5' />", 2.5, false, false),
+            ("<TextBlock LineSpacing='-1' />", nativeDefault, false, true),
+            ("<TextBlock LineSpacing='NaN' />", nativeDefault, false, true),
+            ("<TextBlock LineSpacing='Infinity' />", nativeDefault, false, true),
+            ("<TextBlock LineSpacing='{Binding Spacing}' />", nativeDefault, true, false),
+            ("<TextBlock LineSpacing='{StaticResource Spacing}' />", nativeDefault, true, false),
+            ("<TextBlock LineSpacing='{DynamicResource Spacing}' />", nativeDefault, true, false),
+            ("<TextBlock xmlns:a='https://github.com/avaloniaui' a:LineSpacing='3' />", nativeDefault, true, false),
+            ("<TextBlock xmlns:e='urn:foreign' LineSpacing='3' e:LineSpacing='2' />", nativeDefault, true, false),
+            ("<TextBlock LineSpacing='3' TextBlock.LineSpacing='2' />", nativeDefault, true, false),
+            ("<TextBlock LineSpacing='3'><TextBlock.LineSpacing>2</TextBlock.LineSpacing></TextBlock>", nativeDefault, true, false),
+        })
+        {
+            AxamlPreviewNode node = service.Parse(markup);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "LineSpacing");
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            Grid wrapper = (Grid)preview.GetLogicalDescendants().OfType<Border>()
+                .Single(border => ReferenceEquals(border.Tag, node)).Child!;
+            Assert.AreEqual(expected, ((TextBlock)wrapper.Children[0]).LineSpacing, markup);
+            Assert.AreEqual(readOnly, descriptor.IsReadOnly, markup);
+            Assert.AreEqual(invalid, descriptor.ValidationError is not null, markup);
+            if (markup == "<TextBlock />")
+            {
+                Assert.AreEqual(nativeDefault.ToString(CultureInfo.InvariantCulture), descriptor.Value);
+                Assert.AreEqual(AxamlPropertyEditorKind.Number, descriptor.EditorKind);
+            }
+        }
+    }
+
+    [TestMethod]
     public void TextBlockMaxLines_UsesNativeDefaultAndProtectsSources()
     {
         AxamlPreviewService service = new();

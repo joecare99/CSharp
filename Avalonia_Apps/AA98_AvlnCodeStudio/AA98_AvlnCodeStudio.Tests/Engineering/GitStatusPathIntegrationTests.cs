@@ -133,11 +133,13 @@ public sealed class GitStatusPathIntegrationTests
             await Git(root, "config", "--local", "commit.gpgsign", "false");
             await File.WriteAllTextAsync(Path.Combine(root, ".gitignore"), "ignored*\n");
             await File.WriteAllTextAsync(Path.Combine(root, "old ä.txt"), "rename content\n");
+            await File.WriteAllTextAsync(Path.Combine(root, "M  source.txt"), "different rename content\n");
             await File.WriteAllTextAsync(Path.Combine(root, "modified space.txt"), "original\n");
             await Git(root, "add", "--all");
             await Git(root, "commit", "--quiet", "-m", "fixture");
 
             await Git(root, "mv", "old ä.txt", "new ä.txt");
+            await Git(root, "mv", "M  source.txt", "edge destination.txt");
             await File.AppendAllTextAsync(Path.Combine(root, "new ä.txt"), "unstaged\n");
             await File.AppendAllTextAsync(Path.Combine(root, "modified space.txt"), "modified\n");
             string untrackedPath = OperatingSystem.IsWindows() ? "untracked space ä.txt" : "untracked -> space ä.txt";
@@ -151,12 +153,14 @@ public sealed class GitStatusPathIntegrationTests
             GitCommandResult raw = await new GitCommandRunner().RunAsync(root, "status --porcelain=v1 -z --ignored");
             Assert.AreEqual(0, raw.ExitCode, raw.StandardError);
             StringAssert.Contains(raw.StandardOutput, "RM new ä.txt\0old ä.txt\0");
+            StringAssert.Contains(raw.StandardOutput, "R  edge destination.txt\0M  source.txt\0");
             StringAssert.Contains(raw.StandardOutput, $"?? {untrackedPath}\0");
 
             VersionControlStatus status = await new GitVersionControlService(new GitCommandRunner())
                 .GetStatusAsync(new VersionControlStatusRequest { RepositoryContextPath = root });
             Assert.IsTrue(status.HasLocalChanges);
             AssertChange(status, "new ä.txt", VersionControlChangeKind.Renamed, staged: true, ignored: false, "old ä.txt");
+            AssertChange(status, "edge destination.txt", VersionControlChangeKind.Renamed, staged: true, ignored: false, "M  source.txt");
             AssertChange(status, "modified space.txt", VersionControlChangeKind.Modified, staged: false, ignored: false);
             AssertChange(status, untrackedPath, VersionControlChangeKind.Added, staged: false, ignored: false);
             AssertChange(status, "ignored ä.txt", VersionControlChangeKind.Unknown, staged: false, ignored: true);
@@ -164,7 +168,7 @@ public sealed class GitStatusPathIntegrationTests
             {
                 AssertChange(status, "quote\" back\\slash\nline.txt", VersionControlChangeKind.Added, staged: false, ignored: false);
             }
-            Assert.AreEqual(OperatingSystem.IsLinux() ? 5 : 4, status.Changes.Count);
+            Assert.AreEqual(OperatingSystem.IsLinux() ? 6 : 5, status.Changes.Count);
 
             await File.WriteAllTextAsync(Path.Combine(root, ".git", "index"), "broken index");
             GitCommandResult failed = await new GitCommandRunner().RunAsync(root, "status --porcelain=v1 -z --ignored");

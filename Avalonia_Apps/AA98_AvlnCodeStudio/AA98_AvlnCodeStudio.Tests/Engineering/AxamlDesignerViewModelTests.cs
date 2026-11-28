@@ -2535,6 +2535,69 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public async Task TextBlockLineSpacing_EditingPreservesSourceAndHistory()
+    {
+        const string original = "<TextBlock LineSpacing='02.50' />";
+        AxamlDesignerViewModel viewModel = new();
+        string? published = null;
+        viewModel.MarkupChanged += (_, args) => published = args.Markup;
+        viewModel.LoadMarkup(original);
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+        var spacing = viewModel.PropertyProvider.Properties.Single(row => row.Name == "LineSpacing");
+        Assert.IsFalse(spacing.TrySetValue("-1"));
+        Assert.IsFalse(spacing.TrySetValue("NaN"));
+        Assert.IsTrue(spacing.TrySetValue("4.25"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        string edited = published!;
+        StringAssert.Contains(edited, "LineSpacing='4.25'");
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(original, published);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual(edited, published);
+
+        AxamlDesignerViewModel omitted = new();
+        omitted.LoadMarkup("<TextBlock />");
+        omitted.SelectedNode = omitted.PreviewRoot;
+        var defaultSpacing = omitted.PropertyProvider.Properties.Single(row => row.Name == "LineSpacing");
+        Assert.IsTrue(defaultSpacing.TrySetValue("1.5"));
+        await omitted.PropertyProvider.ApplyAsync();
+        Assert.AreEqual("1.5", omitted.PreviewRoot!.Properties["LineSpacing"]);
+        omitted.UndoCommand.Execute(null);
+        Assert.IsFalse(omitted.PreviewRoot!.Properties.ContainsKey("LineSpacing"));
+        omitted.RedoCommand.Execute(null);
+        Assert.AreEqual("1.5", omitted.PreviewRoot!.Properties["LineSpacing"]);
+
+        foreach (string source in new[]
+        {
+            "<TextBlock LineSpacing='{Binding Spacing}' />",
+            "<TextBlock xmlns:e='urn:foreign' LineSpacing='3' e:LineSpacing='2' />",
+            "<TextBlock LineSpacing='3'><TextBlock.LineSpacing>2</TextBlock.LineSpacing></TextBlock>",
+        })
+        {
+            AxamlDesignerViewModel other = new();
+            string? changed = null;
+            other.MarkupChanged += (_, args) => changed = args.Markup;
+            other.LoadMarkup(source);
+            other.SelectedNode = other.PreviewRoot;
+            var row = other.PropertyProvider.Properties.Single(property => property.Name == "LineSpacing");
+            Assert.IsFalse(row.IsEditable, source);
+            Assert.IsFalse(row.TrySetValue("5"), source);
+            await other.PropertyProvider.DiscardAsync();
+            var width = other.PropertyProvider.Properties.Single(property => property.Name == "Width");
+            Assert.IsTrue(width.TrySetValue("40"), source);
+            await other.PropertyProvider.ApplyAsync();
+            string modified = changed!;
+            Assert.AreEqual(source.Replace(" />", "/>", StringComparison.Ordinal),
+                modified.Replace(" Width=\"40\"", string.Empty, StringComparison.Ordinal)
+                    .Replace(" />", "/>", StringComparison.Ordinal), source);
+            other.UndoCommand.Execute(null);
+            Assert.AreEqual(source, changed, source);
+            other.RedoCommand.Execute(null);
+            Assert.AreEqual(modified, changed, source);
+        }
+    }
+
+    [TestMethod]
     public async Task TextBlockMaxLines_IsEditableAndUndoable()
     {
         AxamlDesignerViewModel viewModel = new();
