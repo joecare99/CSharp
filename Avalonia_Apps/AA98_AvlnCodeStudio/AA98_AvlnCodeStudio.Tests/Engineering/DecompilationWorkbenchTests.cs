@@ -19,6 +19,25 @@ public sealed class DecompilationWorkbenchTests
     private static AssemblyTypeInfo Type(string name) => new(name, name, 1, true, [], [], []);
 
     [TestMethod]
+    public void LineCommentCommandTextUsesEnglishAndGermanResources()
+    {
+        CultureInfo? previous = UiStrings.Culture;
+        try
+        {
+            UiStrings.Culture = CultureInfo.InvariantCulture;
+            Assert.AreEqual("Toggle C# line comments", UiStrings.ToggleLineCommentsCommandText);
+            UiStrings.Culture = CultureInfo.GetCultureInfo("de-DE");
+            Assert.AreEqual("C#-Zeilenkommentare umschalten", UiStrings.ToggleLineCommentsCommandText);
+            UiStrings.Culture = CultureInfo.GetCultureInfo("de-CH");
+            Assert.AreEqual("C#-Zeilenkommentare umschalten", UiStrings.ToggleLineCommentsCommandText);
+        }
+        finally
+        {
+            UiStrings.Culture = previous;
+        }
+    }
+
+    [TestMethod]
     public async Task GermanResourcesLocalizeStatusAndPreserveErrorDetails()
     {
         CultureInfo? previous = UiStrings.Culture;

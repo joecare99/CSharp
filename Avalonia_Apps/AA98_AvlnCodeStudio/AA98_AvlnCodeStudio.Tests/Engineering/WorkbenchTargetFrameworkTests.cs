@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -13,10 +14,14 @@ using AA98_AvlnCodeStudio.Model.Documents;
 using AA98_AvlnCodeStudio.Planning.Core.Services;
 using AA98_AvlnCodeStudio.UI.Components;
 using AA98_AvlnCodeStudio.UI.Controls;
+using AA98_AvlnCodeStudio.UI.Resources;
 using AA98_AvlnCodeStudio.UI.Services;
 using AA98_AvlnCodeStudio.UI.ViewModels;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Threading;
+using AvaloniaEdit;
+using AvaloniaEdit.Editing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace AA98_AvlnCodeStudio.Tests.Engineering;
@@ -25,6 +30,75 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class WorkbenchTargetFrameworkTests
 {
     private const string IsolatedProcessVariable = "AA98_WORKBENCH_TFM_ISOLATED";
+
+    [TestMethod]
+    public async Task LineCommentCommand_UsesActiveCSharpBufferAndSingleUndo()
+    {
+        await RunIsolatedAsync(nameof(LineCommentCommand_UsesActiveCSharpBufferAndSingleUndo), () =>
+        {
+            const string original = "  α\r\n\t//β\nlast";
+            FileEditorDocument document = new();
+            document.Load("sample.cs", original);
+            EditorWorkflow workflow = new(document, new DesignEditorFileDialogService(), new DesignTextDocumentStorageService());
+            EditorViewModel model = new(workflow);
+            EditorTextArea view = (EditorTextArea)new AvaloniaEditorViewFactory().Create(model);
+            IAvaloniaEditorComponent component = new AvaloniaEditorComponent(workflow, model, view);
+            using EditorDocumentWorkspace documents = new(component);
+            MainWindowViewModel vm = new(component, new PlanningExplorerViewModel(new MarkdownPlanningReader()),
+                new DiagnosticCollectionViewModel(), null, null, editorWorkspace: documents);
+            CultureInfo? previousCulture = UiStrings.Culture;
+            try
+            {
+                UiStrings.Culture = CultureInfo.GetCultureInfo("de-DE");
+                Assert.AreEqual("C#-Zeilenkommentare umschalten", vm.ToggleLineCommentsCommandText);
+            }
+            finally
+            {
+                UiStrings.Culture = previousCulture;
+            }
+            TextEditor editor = view.FindControl<TextEditor>("PART_Editor")!;
+            editor.Document.UndoStack.ClearAll();
+            int end = original.IndexOf("last", StringComparison.Ordinal);
+            editor.TextArea.Selection = Selection.Create(editor.TextArea, end, 0);
+            editor.CaretOffset = 0;
+            documents.ActiveTab.IsPreview = true;
+            Assert.IsTrue(vm.ToggleLineCommentsCommand.CanExecute(null));
+            vm.ToggleLineCommentsCommand.Execute(null);
+            const string changed = "  //α\r\n\t////β\nlast";
+            Assert.AreEqual(changed, model.Text);
+            Assert.IsTrue(documents.ActiveTab.IsDirty);
+            Assert.IsFalse(documents.ActiveTab.IsPreview);
+            Assert.AreEqual(0, editor.CaretOffset);
+            Assert.AreEqual(end + 4, editor.SelectionLength);
+            editor.Document.UndoStack.Undo();
+            Assert.AreEqual(original, model.Text);
+            Assert.IsFalse(editor.Document.UndoStack.CanUndo);
+            editor.Document.UndoStack.Redo();
+            Assert.AreEqual(changed, model.Text);
+
+            model.Text = " \t\r\n";
+            editor.Document.UndoStack.ClearAll();
+            documents.ActiveTab.IsPreview = true;
+            editor.CaretOffset = 0;
+            vm.ToggleLineCommentsCommand.Execute(null);
+            Assert.IsFalse(editor.Document.UndoStack.CanUndo);
+            Assert.IsTrue(documents.ActiveTab.IsPreview);
+
+            FileEditorDocument otherDocument = new();
+            otherDocument.Load("sample.txt", "text");
+            EditorWorkflow otherWorkflow = new(otherDocument, new DesignEditorFileDialogService(), new DesignTextDocumentStorageService());
+            EditorViewModel otherModel = new(otherWorkflow);
+            EditorTextArea otherView = (EditorTextArea)new AvaloniaEditorViewFactory().Create(otherModel);
+            IAvaloniaEditorComponent other = new AvaloniaEditorComponent(otherWorkflow, otherModel, otherView);
+            using EditorDocumentWorkspace otherDocuments = new(other);
+            MainWindowViewModel otherVm = new(other, new PlanningExplorerViewModel(new MarkdownPlanningReader()),
+                new DiagnosticCollectionViewModel(), null, null, editorWorkspace: otherDocuments);
+            Assert.IsFalse(otherVm.ToggleLineCommentsCommand.CanExecute(null));
+            otherVm.ToggleLineCommentsCommand.Execute(null);
+            Assert.AreEqual("text", otherModel.Text);
+            return Task.CompletedTask;
+        });
+    }
 
     [ClassInitialize]
     public static void Initialize(TestContext _)
