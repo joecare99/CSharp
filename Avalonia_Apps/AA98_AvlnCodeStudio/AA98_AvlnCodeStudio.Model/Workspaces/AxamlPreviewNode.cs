@@ -45,6 +45,8 @@ public sealed class AxamlPreviewNode
 
     public bool HasUnsafeMaxLinesSource { get; init; }
 
+    public bool HasUnsafeLineSpacingSource { get; init; }
+
     public bool HasUnsafeOrientationSource { get; init; }
 
     /// <summary>The legacy WrapPanel-specific view of the orientation source flag.</summary>

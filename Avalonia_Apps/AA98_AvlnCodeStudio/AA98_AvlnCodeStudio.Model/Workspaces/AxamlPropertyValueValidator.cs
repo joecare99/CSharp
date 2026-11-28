@@ -139,6 +139,7 @@ public static class AxamlPropertyValueValidator
                     when node.TypeName == "ColorPicker" => "True",
                 "CornerRadius" when node.TypeName == "Border" => "0",
                 "MaxLines" when node.TypeName == "TextBlock" => "0",
+                "LineSpacing" when node.TypeName == "TextBlock" => "0",
                 "Opacity" => "1",
                 "IsCancel" or "IsDefault" when node.TypeName == "Button" => "False",
                 "AllowSpin" or "ShowButtonSpinner" when node.TypeName == "NumericUpDown" => "True",
@@ -173,7 +174,8 @@ public static class AxamlPropertyValueValidator
         }
         if (propertyName == "Orientation" && node.HasUnsafeOrientationSource
             || propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource
-            || propertyName == "MaxLines" && node.HasUnsafeMaxLinesSource)
+            || propertyName == "MaxLines" && node.HasUnsafeMaxLinesSource
+            || propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource)
         {
             value = string.Empty;
         }
@@ -661,6 +663,11 @@ public static class AxamlPropertyValueValidator
 
     private static string? GetReadOnlyReason(AxamlPreviewNode node, string propertyName)
     {
+        if (propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource)
+        {
+            return "Qualified or property-element LineSpacing is ambiguous and read-only.";
+        }
+
         if (propertyName == "MaxLines" && node.HasUnsafeMaxLinesSource)
         {
             return "Qualified or property-element MaxLines is ambiguous and read-only.";

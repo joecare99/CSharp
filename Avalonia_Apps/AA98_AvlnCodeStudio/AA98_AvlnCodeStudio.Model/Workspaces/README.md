@@ -288,6 +288,11 @@ remain visible as validation errors and fall back to `0` in the inert preview.
 Qualified attributes and property elements are conservatively read-only and
 fall back to the default even alongside a plain attribute. Bindings and dynamic
 resources are not evaluated or rewritten; other edits preserve the source.
+For `TextBlock.LineSpacing`, the inspector and inert preview use Avalonia's
+`0` default. Finite non-negative invariant-culture numbers are editable with
+undo/redo; invalid values fall back to `0` in preview. Bindings, resources,
+qualified or conflicting attributes and property elements are not rewritten;
+ambiguous forms fall back to the default. Styles and source XAML are not executed.
 The shared Workbench and standalone binding editor accepts its supported simple
 paths and options only; empty binding arguments such as `{Binding Name,, Mode=TwoWay}`
 or a trailing comma are ambiguous and cannot be edited there. Their original

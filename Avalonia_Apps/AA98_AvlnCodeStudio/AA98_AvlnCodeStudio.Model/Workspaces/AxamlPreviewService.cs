@@ -103,6 +103,7 @@ public sealed class AxamlPreviewService
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
             && !(propertyName == "TextAlignment" && node.HasUnsafeTextAlignmentSource)
             && !(propertyName == "MaxLines" && node.HasUnsafeMaxLinesSource)
+            && !(propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource)
             && !(propertyName == "Orientation" && node.HasUnsafeOrientationSource)
             && (!node.Properties.TryGetValue(propertyName, out string? value)
                 || !IsMarkupExtensionValue(node.TypeName, propertyName, value))
@@ -285,7 +286,7 @@ public sealed class AxamlPreviewService
         }
 
         if (propertyName == "TextAlignment" && node.TypeName is "TextBox" or "TextBlock"
-            || propertyName is "TextTrimming" or "MaxLines" && node.TypeName == "TextBlock")
+            || propertyName is "TextTrimming" or "MaxLines" or "LineSpacing" && node.TypeName == "TextBlock")
         {
             AxamlPreviewNode current = Parse(axaml);
             AxamlPreviewNode? FindNode(AxamlPreviewNode candidate) =>
@@ -1848,6 +1849,7 @@ public sealed class AxamlPreviewService
             HasUnsafeTextTrimmingSource = node.HasUnsafeTextTrimmingSource,
             HasUnsafeTextAlignmentSource = node.HasUnsafeTextAlignmentSource,
             HasUnsafeMaxLinesSource = node.HasUnsafeMaxLinesSource,
+            HasUnsafeLineSpacingSource = node.HasUnsafeLineSpacingSource,
             HasUnsafeOrientationSource = node.HasUnsafeOrientationSource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
@@ -2283,6 +2285,15 @@ public sealed class AxamlPreviewService
         {
             previewProperties.Remove("MaxLines");
         }
+        bool unsafeLineSpacing = typeName == "TextBlock"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "LineSpacing" || attribute.Name.LocalName.EndsWith(".LineSpacing", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "LineSpacing"))
+                || element.Elements().Any(static child => child.Name.LocalName.EndsWith(".LineSpacing", StringComparison.Ordinal)));
+        if (unsafeLineSpacing)
+        {
+            previewProperties.Remove("LineSpacing");
+        }
         bool unsafeOrientation = typeName is "StackPanel" or "Slider" or "ProgressBar" or "WrapPanel"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "Orientation" || attribute.Name.LocalName.EndsWith(".Orientation", StringComparison.Ordinal))
@@ -2327,6 +2338,7 @@ public sealed class AxamlPreviewService
             HasUnsafeTextTrimmingSource = unsafeTextTrimming,
             HasUnsafeTextAlignmentSource = unsafeTextAlignment,
             HasUnsafeMaxLinesSource = unsafeMaxLines,
+            HasUnsafeLineSpacingSource = unsafeLineSpacing,
             HasUnsafeOrientationSource = unsafeOrientation,
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
