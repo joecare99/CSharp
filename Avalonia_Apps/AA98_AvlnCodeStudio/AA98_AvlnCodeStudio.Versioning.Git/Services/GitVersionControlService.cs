@@ -42,8 +42,14 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
             return status;
         }
 
-        string repositoryRootPath = NormalizeGitOutput(repositoryRootResult.StandardOutput);
-        if (string.IsNullOrWhiteSpace(repositoryRootPath))
+        string repositoryRootPath = repositoryRootResult.StandardOutput;
+        // Git appends one LF; any other whitespace belongs to the path.
+        if (repositoryRootPath.EndsWith('\n'))
+        {
+            repositoryRootPath = repositoryRootPath[..^1];
+        }
+
+        if (string.IsNullOrEmpty(repositoryRootPath))
         {
             return status;
         }
@@ -92,7 +98,7 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
         }
 
         GitCommandResult porcelainResult = await _gitCommandRunner
-            .RunAsync(repositoryRootPath, "status --porcelain --ignored", cancellationToken)
+            .RunAsync(repositoryRootPath, "status --porcelain=v1 -z --ignored", cancellationToken)
             .ConfigureAwait(false);
 
         if (porcelainResult.ExitCode != 0)
@@ -100,13 +106,57 @@ public sealed class GitVersionControlService(IGitCommandRunner gitCommandRunner)
             return status;
         }
 
-        foreach (VersionControlChangeSummary change in ParseChanges(porcelainResult.StandardOutput))
+        foreach (VersionControlChangeSummary change in ParseNullDelimitedChanges(porcelainResult.StandardOutput))
         {
             status.Changes.Add(change);
         }
 
         status.HasLocalChanges = status.Changes.Any(static change => !change.IsIgnored);
         return status;
+    }
+
+    private static IReadOnlyList<VersionControlChangeSummary> ParseNullDelimitedChanges(string? porcelainOutput)
+    {
+        List<VersionControlChangeSummary> changes = [];
+        if (string.IsNullOrEmpty(porcelainOutput))
+        {
+            return changes;
+        }
+
+        string[] fields = porcelainOutput.Split('\0');
+        for (int i = 0; i < fields.Length; i++)
+        {
+            string entry = fields[i];
+            if (entry.Length < 4 || entry[2] != ' ')
+            {
+                continue;
+            }
+
+            string statusCode = entry[..2];
+            bool isRenameOrCopy = statusCode.Contains('R', StringComparison.Ordinal)
+                || statusCode.Contains('C', StringComparison.Ordinal);
+            string? previousPath = null;
+            if (isRenameOrCopy)
+            {
+                if (i + 1 >= fields.Length || fields[i + 1].Length == 0)
+                {
+                    break;
+                }
+
+                previousPath = fields[++i];
+            }
+
+            changes.Add(new VersionControlChangeSummary
+            {
+                Path = entry[3..],
+                PreviousPath = previousPath,
+                IsIgnored = statusCode == "!!",
+                IsStaged = IsStaged(statusCode),
+                ChangeKind = MapChangeKind(statusCode),
+            });
+        }
+
+        return changes;
     }
 
     public static IReadOnlyList<VersionControlChangeSummary> ParseChanges(string? porcelainOutput)
