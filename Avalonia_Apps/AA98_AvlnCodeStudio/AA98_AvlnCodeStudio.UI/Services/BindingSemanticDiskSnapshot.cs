@@ -91,6 +91,10 @@ internal sealed class BindingSemanticDiskSnapshot
 
             AddFile(files, projectPath, projectHash);
             AddFile(files, projectPath, Hash(projectPath));
+            foreach ((string path, byte[] digest) in inputs.Imports)
+            {
+                AddFile(files, path, digest);
+            }
             projects.Add(projectPath, inputs);
         }
 
@@ -102,7 +106,8 @@ internal sealed class BindingSemanticDiskSnapshot
         try
         {
             return _files.All(entry => Hash(entry.Key).SequenceEqual(entry.Value))
-                && _projects.All(entry => entry.Value.Matches(Evaluate(entry.Key)));
+                && _projects.All(entry => entry.Value.Matches(Evaluate(entry.Key)))
+                && _files.All(entry => Hash(entry.Key).SequenceEqual(entry.Value));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or NotSupportedException
@@ -124,7 +129,23 @@ internal sealed class BindingSemanticDiskSnapshot
     {
         try
         {
-            return EvaluateCore(projectPath);
+            byte[] projectHash = Hash(projectPath);
+            ProjectInputs first = EvaluateCore(projectPath);
+            if (!projectHash.SequenceEqual(Hash(projectPath))
+                || !first.Imports.All(entry => Hash(entry.Key).SequenceEqual(entry.Value)))
+            {
+                throw new InvalidDataException($"The project inputs for '{projectPath}' changed during evaluation.");
+            }
+
+            ProjectInputs second = EvaluateCore(projectPath);
+            if (!first.Matches(second)
+                || !projectHash.SequenceEqual(Hash(projectPath))
+                || !first.Imports.All(entry => Hash(entry.Key).SequenceEqual(entry.Value)))
+            {
+                throw new InvalidDataException($"The project inputs for '{projectPath}' changed during evaluation.");
+            }
+
+            return second;
         }
         catch (Microsoft.Build.Exceptions.InvalidProjectFileException exception)
         {
@@ -136,6 +157,8 @@ internal sealed class BindingSemanticDiskSnapshot
     {
         using ProjectCollection collection = new();
         Microsoft.Build.Evaluation.Project evaluation = collection.LoadProject(projectPath);
+        Dictionary<string, byte[]> imports = new(WorkspacePathIdentity.Comparer);
+        CaptureImports(evaluation, imports);
         string[] frameworks = evaluation.GetPropertyValue("TargetFrameworks")
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (frameworks.Length > 1)
@@ -151,6 +174,8 @@ internal sealed class BindingSemanticDiskSnapshot
         }
 
         evaluation = collection.LoadProject(projectPath);
+        CaptureImports(evaluation, imports);
+        CaptureDesignTimeImports(projectPath, framework, imports);
         string projectDirectory = Path.GetDirectoryName(projectPath)!;
         string intermediatePath = evaluation.GetPropertyValue("BaseIntermediateOutputPath");
         if (string.IsNullOrWhiteSpace(intermediatePath))
@@ -158,15 +183,77 @@ internal sealed class BindingSemanticDiskSnapshot
             throw new InvalidDataException($"The intermediate directory for '{projectPath}' is unknown.");
         }
 
-        string intermediate = Path.GetFullPath(intermediatePath, projectDirectory);
+        string intermediate = Path.GetFullPath(intermediatePath.Replace('\\', Path.DirectorySeparatorChar), projectDirectory);
         HashSet<string> compile = evaluation.GetItems("Compile")
             .Select(item => Normalize(item.GetMetadataValue("FullPath")))
             .ToHashSet(WorkspacePathIdentity.Comparer);
-        HashSet<string> references = evaluation.GetItems("ProjectReference")
+        ProjectItem[] referenceItems = evaluation.GetItems("ProjectReference")
             .Where(item => !string.Equals(item.GetMetadataValue("ReferenceOutputAssembly"), "false", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        RejectReferenceOverrides(referenceItems, projectPath);
+
+        HashSet<string> references = referenceItems
             .Select(item => Normalize(item.GetMetadataValue("FullPath")))
             .ToHashSet(WorkspacePathIdentity.Comparer);
-        return new ProjectInputs(compile, references, intermediate);
+        return new ProjectInputs(compile, references, intermediate, imports);
+    }
+
+    private static void CaptureImports(Microsoft.Build.Evaluation.Project evaluation, Dictionary<string, byte[]> imports)
+    {
+        foreach (ResolvedImport import in evaluation.Imports)
+        {
+            string path = Normalize(import.ImportedProject.FullPath);
+            AddFile(imports, path, Hash(path));
+        }
+    }
+
+    private static void CaptureDesignTimeImports(
+        string projectPath,
+        string framework,
+        Dictionary<string, byte[]> imports)
+    {
+        using ProjectCollection collection = new();
+        collection.SetGlobalProperty("DesignTimeBuild", "true");
+        collection.SetGlobalProperty("NonExistentFile", @"__NonExistentSubDir__\__NonExistentFile__");
+        collection.SetGlobalProperty("BuildProjectReferences", "false");
+        collection.SetGlobalProperty("BuildingProject", "false");
+        collection.SetGlobalProperty("ProvideCommandLineArgs", "true");
+        collection.SetGlobalProperty("SkipCompilerExecution", "true");
+        collection.SetGlobalProperty("ContinueOnError", "ErrorAndContinue");
+        collection.SetGlobalProperty("ShouldUnsetParentConfigurationAndPlatform", "false");
+        Microsoft.Build.Evaluation.Project evaluation = collection.LoadProject(projectPath);
+        CaptureImports(evaluation, imports);
+        string[] frameworks = evaluation.GetPropertyValue("TargetFrameworks")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (frameworks.Length > 1)
+        {
+            throw new InvalidDataException($"The design-time target framework for '{projectPath}' cannot be verified.");
+        }
+
+        string designFramework = frameworks.SingleOrDefault() ?? evaluation.GetPropertyValue("TargetFramework");
+        if (!string.Equals(framework, designFramework, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"The design-time target framework for '{projectPath}' cannot be verified.");
+        }
+
+        collection.UnloadAllProjects();
+        if (!string.IsNullOrWhiteSpace(framework))
+        {
+            collection.SetGlobalProperty("TargetFramework", framework);
+        }
+
+        evaluation = collection.LoadProject(projectPath);
+        CaptureImports(evaluation, imports);
+        RejectReferenceOverrides(evaluation.GetItems("ProjectReference"), projectPath);
+    }
+
+    private static void RejectReferenceOverrides(IEnumerable<ProjectItem> items, string projectPath)
+    {
+        string[] properties = ["AdditionalProperties", "SetConfiguration", "SetPlatform", "SetTargetFramework", "GlobalPropertiesToRemove", "UndefineProperties"];
+        if (items.Any(item => properties.Any(name => !string.IsNullOrWhiteSpace(item.GetMetadataValue(name)))))
+        {
+            throw new InvalidDataException($"The project references for '{projectPath}' override evaluation properties and cannot be verified.");
+        }
     }
 
     private static bool IsWithin(string path, string directory)
@@ -193,11 +280,18 @@ internal sealed class BindingSemanticDiskSnapshot
         files[path] = digest;
     }
 
-    private sealed record ProjectInputs(HashSet<string> CompileFiles, HashSet<string> References, string IntermediateDirectory)
+    private sealed record ProjectInputs(
+        HashSet<string> CompileFiles,
+        HashSet<string> References,
+        string IntermediateDirectory,
+        Dictionary<string, byte[]> Imports)
     {
         internal bool Matches(ProjectInputs other) =>
             CompileFiles.SetEquals(other.CompileFiles)
             && References.SetEquals(other.References)
-            && WorkspacePathIdentity.AreEqual(IntermediateDirectory, other.IntermediateDirectory);
+            && WorkspacePathIdentity.AreEqual(IntermediateDirectory, other.IntermediateDirectory)
+            && Imports.Count == other.Imports.Count
+            && Imports.All(entry => other.Imports.TryGetValue(entry.Key, out byte[]? hash)
+                && entry.Value.SequenceEqual(hash));
     }
 }

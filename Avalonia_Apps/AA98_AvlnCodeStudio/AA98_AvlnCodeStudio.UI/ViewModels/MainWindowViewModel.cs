@@ -83,6 +83,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         private CancellationTokenSource? _axamlBindingAnalysisCancellation;
         internal Func<AxamlMvvmSemanticResolution, CancellationToken, Task<AxamlMvvmSemanticResolution>>? BindingContextResultAwaiter { get; set; }
         internal Action<Task>? BindingContextRefreshStarted { get; set; }
+        internal Func<AxamlMvvmSemanticResolution, Task<AxamlMvvmSemanticResolution>>? BindingApplyResultAwaiter { get; set; }
         private EditorViewModel? _observedEditor;
         private EditorTabViewModel? _observedTab;
         private EditorTabViewModel? _selectedPropertyTab;
@@ -231,6 +232,9 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
 
         /// <summary>Reviews and applies a proposal; returns true only after successful application.</summary>
         public Func<WorkspaceFileChangeProposal, CancellationToken, Task<bool>>? ReviewWorkspaceFileChangesAsync { get; set; }
+
+        /// <summary>Reviews and applies a binding proposal only while its semantic context remains current.</summary>
+        public Func<WorkspaceFileChangeProposal, Func<bool>, CancellationToken, Task<bool>>? ReviewBindingChangesAsync { get; set; }
 
         public EditorTabViewModel ActiveEditorTab
         {
@@ -4261,13 +4265,34 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             CSharpWorkspace workspace = Workspace
                 ?? throw new InvalidOperationException("Open the containing C# workspace before creating a ViewModel binding.");
             string markup = editor.Text;
+            IReadOnlyDictionary<string, string> openDocuments = CaptureOpenCSharpDocuments();
+            bool HasUnrepresentedOpenCSharpDocument() => _editorWorkspace.Tabs.Any(openTab =>
+                openTab.HasTextEditor
+                && !openTab.IsDiagnostic
+                && !string.IsNullOrWhiteSpace(openTab.FilePath)
+                && string.Equals(Path.GetExtension(openTab.FilePath), ".cs", StringComparison.OrdinalIgnoreCase)
+                && (!openDocuments.TryGetValue(WorkspacePathIdentity.Normalize(openTab.FilePath), out string? text)
+                    || !string.Equals(text, openTab.Editor.Text, StringComparison.Ordinal)));
+            if (HasUnrepresentedOpenCSharpDocument())
+            {
+                throw new InvalidDataException("Open C# editor buffers are ambiguous. Resolve them before creating a binding.");
+            }
+            CancellationTokenSource? bindingRefresh = _axamlBindingAnalysisCancellation;
+            CancellationToken bindingRefreshToken = bindingRefresh?.Token ?? CancellationToken.None;
+            using BindingEditGuard editGuard = new(row, designer);
             AxamlPreviewNode selectedNode = designer.SelectedNode
                 ?? throw new InvalidOperationException("Select a supported control before applying a ViewModel binding.");
-            bool IsTargetCurrent() => ReferenceEquals(tab, ActiveEditorTab)
+            bool IsTargetCurrent() => !editGuard.Changed
+                && !bindingRefreshToken.IsCancellationRequested
+                && ReferenceEquals(bindingRefresh, _axamlBindingAnalysisCancellation)
+                && !HasUnrepresentedOpenCSharpDocument()
+                && AreOpenCSharpDocumentSnapshotsEqual(openDocuments, CaptureOpenCSharpDocuments())
+                && ReferenceEquals(tab, ActiveEditorTab)
                 && ReferenceEquals(workspace, Workspace)
                 && editor.CurrentFilePath is { } currentPath
                 && WorkspacePathIdentity.AreEqual(filePath, currentPath)
                 && string.Equals(markup, editor.Text, StringComparison.Ordinal)
+                && designer.BindingRows.Contains(row)
                 && ReferenceEquals(selectedNode, designer.SelectedNode);
             CSharpWorkspaceProject project = workspace.Projects
                 .Where(candidate => IsPathWithinDirectory(
@@ -4291,14 +4316,49 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                 throw new InvalidDataException(row.Diagnostic ?? "The selected binding is not supported by the designer.");
             }
 
+            BindingSemanticDiskSnapshot diskSnapshot =
+                await _csharpSyntaxDiagnosticService.CaptureBindingSemanticDiskSnapshotAsync(
+                    project.ProjectPath, openDocuments);
+            if (editGuard.Changed)
+            {
+                throw new InvalidOperationException("The binding request changed during member planning. Retry the binding.");
+            }
+            if (!IsTargetCurrent())
+            {
+                throw new InvalidOperationException("The binding context changed while capturing C# inputs. Retry the binding.");
+            }
+
+            await _csharpSyntaxDiagnosticService.RefreshProjectContextAsync(project.ProjectPath);
+            BindingSemanticDiskSnapshot refreshedSnapshot =
+                await _csharpSyntaxDiagnosticService.CaptureBindingSemanticDiskSnapshotAsync(
+                    project.ProjectPath, openDocuments);
+            if (!IsTargetCurrent() || !diskSnapshot.Matches(refreshedSnapshot) || !diskSnapshot.IsCurrent())
+            {
+                throw new InvalidOperationException("The saved C# project changed while refreshing binding analysis. Retry the binding.");
+            }
+
             AxamlMvvmSemanticResolution resolution =
                 await _csharpSyntaxDiagnosticService.AnalyzeAxamlMvvmAsync(
                     markup,
                     filePath,
                     workspace,
                     CancellationToken.None,
-                    allowExistingRuntimeDataContext: true);
-            if (!IsTargetCurrent())
+                    allowExistingRuntimeDataContext: true,
+                    openDocumentTexts: openDocuments);
+            if (BindingApplyResultAwaiter is { } awaiter)
+            {
+                resolution = await awaiter(resolution);
+            }
+            BindingSemanticDiskSnapshot afterAnalysis =
+                await _csharpSyntaxDiagnosticService.CaptureBindingSemanticDiskSnapshotAsync(
+                    project.ProjectPath, openDocuments);
+            if (editGuard.Changed)
+            {
+                throw new InvalidOperationException("The binding request changed during member planning. Retry the binding.");
+            }
+            if (!IsTargetCurrent() || !diskSnapshot.Matches(afterAnalysis)
+                || !refreshedSnapshot.HasSameSemanticContext(afterAnalysis)
+                || !diskSnapshot.IsCurrent())
             {
                 throw new InvalidOperationException("The workspace or AXAML document changed during binding analysis. Retry the binding.");
             }
@@ -4339,13 +4399,18 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                     project.ProjectPath,
                     resolution.ViewModelTypeName,
                     [memberPlan],
-                    CancellationToken.None);
+                    CancellationToken.None,
+                    openDocuments);
             IReadOnlyList<string> newCompilerErrors =
                 await _csharpSyntaxDiagnosticService.GetNewCompilerErrorsAsync(
                     project.ProjectPath,
                     sourceRequest,
                     CancellationToken.None,
-                    workspace.RootPath);
+                    workspace.RootPath,
+                    openDocuments);
+            BindingSemanticDiskSnapshot afterPlanning =
+                await _csharpSyntaxDiagnosticService.CaptureBindingSemanticDiskSnapshotAsync(
+                    project.ProjectPath, openDocuments);
             if (newCompilerErrors.Count > 0)
             {
                 throw new InvalidDataException(
@@ -4354,7 +4419,9 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                     + string.Join(Environment.NewLine, newCompilerErrors));
             }
 
-            if (!IsTargetCurrent())
+            if (!IsTargetCurrent() || !diskSnapshot.Matches(afterPlanning)
+                || !refreshedSnapshot.HasSameSemanticContext(afterPlanning)
+                || !diskSnapshot.IsCurrent())
             {
                 throw new InvalidOperationException("The selected control or AXAML document changed during member planning. Retry the binding.");
             }
@@ -4373,14 +4440,14 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             }
 
             WorkspaceFileChangeProposal proposal = _workspaceFileChangeService.Prepare(workspace.RootPath, requests);
-            Func<WorkspaceFileChangeProposal, CancellationToken, Task<bool>>? review =
-                ReviewWorkspaceFileChangesAsync;
+            Func<WorkspaceFileChangeProposal, Func<bool>, CancellationToken, Task<bool>>? review =
+                ReviewBindingChangesAsync;
             if (review is null)
             {
                 throw new InvalidOperationException("This host does not provide a workspace change review dialog.");
             }
 
-            if (!await review(proposal, CancellationToken.None))
+            if (!await review(proposal, () => IsTargetCurrent() && diskSnapshot.IsCurrent(), CancellationToken.None))
             {
                 editor.StatusText = "Binding and ViewModel member creation cancelled; no files were changed.";
                 return false;
@@ -4396,6 +4463,49 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                 Environment.NewLine,
                 proposal.Changes.Select(static change => change.RelativePath));
             return true;
+        }
+
+        private sealed class BindingEditGuard : IDisposable
+        {
+            private readonly AxamlBindingRowViewModel _row;
+            private readonly AxamlDesignerViewModel _designer;
+
+            public BindingEditGuard(AxamlBindingRowViewModel row, AxamlDesignerViewModel designer)
+            {
+                _row = row;
+                _designer = designer;
+                row.PropertyChanged += OnRowChanged;
+                designer.PropertyChanged += OnDesignerChanged;
+            }
+
+            public bool Changed { get; private set; }
+
+            private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName is nameof(AxamlBindingRowViewModel.MemberName)
+                    or nameof(AxamlBindingRowViewModel.MemberSource)
+                    or nameof(AxamlBindingRowViewModel.SelectedMember)
+                    or nameof(AxamlBindingRowViewModel.NewMemberName)
+                    or nameof(AxamlBindingRowViewModel.BindingMode)
+                    or nameof(AxamlBindingRowViewModel.UpdateSourceTrigger))
+                {
+                    Changed = true;
+                }
+            }
+
+            private void OnDesignerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName == nameof(AxamlDesignerViewModel.SelectedNode))
+                {
+                    Changed = true;
+                }
+            }
+
+            public void Dispose()
+            {
+                _row.PropertyChanged -= OnRowChanged;
+                _designer.PropertyChanged -= OnDesignerChanged;
+            }
         }
 
         private void OnAxamlDesignerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

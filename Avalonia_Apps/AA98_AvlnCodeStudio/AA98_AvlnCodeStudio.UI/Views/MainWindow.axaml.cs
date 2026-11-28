@@ -221,6 +221,7 @@ namespace AA98_AvlnCodeStudio.UI.Views
             viewModel.ApproveAIChatToolExecutionAsync = ApproveAIChatToolExecutionAsync;
             viewModel.ApproveSvnUpdateAsync = ApproveSvnUpdateAsync;
             viewModel.ReviewWorkspaceFileChangesAsync = ReviewWorkspaceFileChangesAsync;
+            viewModel.ReviewBindingChangesAsync = ReviewBindingChangesAsync;
             viewModel.OpenConfigurationDialogAsync = async () =>
             {
                 if (viewModel.ConfigUi is not null)
@@ -431,6 +432,23 @@ namespace AA98_AvlnCodeStudio.UI.Views
                     && ReferenceEquals(viewModel.Workspace, workspace)
                     && ReferenceEquals(viewModel.ActiveEditorTab, activeTab)).ShowDialog(this);
             return applied;
+        }
+
+        private async Task<bool> ReviewBindingChangesAsync(
+            WorkspaceFileChangeProposal proposal,
+            Func<bool> isContextCurrent,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (DataContext is not ViewModels.MainWindowViewModel viewModel)
+            {
+                throw new InvalidOperationException("The workbench view model is not available for change review.");
+            }
+
+            return await new WorkspaceFileChangeReviewDialog(
+                proposal,
+                viewModel.WorkspaceFileChangeService,
+                () => ReferenceEquals(DataContext, viewModel) && isContextCurrent()).ShowDialog(this);
         }
 
         private async Task<bool> ApproveProjectSettingsChangeAsync(

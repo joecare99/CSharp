@@ -634,6 +634,36 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
         return false;
     }
 
+    internal async Task<BindingSemanticDiskSnapshot> CaptureBindingSemanticDiskSnapshotAsync(
+        string projectPath,
+        IReadOnlyDictionary<string, string> openDocuments,
+        CancellationToken cancellationToken = default)
+    {
+        await _workspaceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ProjectContext context = await GetProjectContextAsync(projectPath, cancellationToken).ConfigureAwait(false);
+            Microsoft.CodeAnalysis.Project project = context.Workspace.CurrentSolution.GetProject(context.ProjectId)
+                ?? throw new InvalidDataException("The C# project snapshot is unavailable.");
+            BindingSemanticDiskSnapshot snapshot =
+                await BindingSemanticDiskSnapshot.CaptureAsync(project, openDocuments, cancellationToken).ConfigureAwait(false);
+            if (!snapshot.IsCurrent())
+            {
+                throw new InvalidDataException("The saved C# project changed while its semantic snapshot was captured.");
+            }
+
+            return snapshot;
+        }
+        catch (System.Security.SecurityException exception)
+        {
+            throw new InvalidDataException("The saved C# project inputs could not be read safely.", exception);
+        }
+        finally
+        {
+            _workspaceGate.Release();
+        }
+    }
+
     public async Task<AxamlMvvmSemanticResolution> AnalyzeAxamlMvvmAsync(
         string markup,
         string filePath,
@@ -951,7 +981,8 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
         string projectPath,
         string viewModelTypeName,
         IReadOnlyList<AxamlMvvmMemberPlanEntry> additions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<string, string>? openDocumentTexts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
@@ -971,6 +1002,7 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
             Microsoft.CodeAnalysis.Project project =
                 context.Workspace.CurrentSolution.GetProject(context.ProjectId)
                 ?? throw new InvalidOperationException($"Could not load project '{projectPath}'.");
+            project = CreateProjectSnapshot(project, openDocumentTexts);
             Compilation compilation = await project.GetCompilationAsync(cancellationToken)
                 .ConfigureAwait(false)
                 ?? throw new InvalidOperationException($"Could not compile project '{projectPath}'.");
@@ -1190,7 +1222,8 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
         string projectPath,
         WorkspaceFileChangeRequest request,
         CancellationToken cancellationToken = default,
-        string? workspaceRoot = null)
+        string? workspaceRoot = null,
+        IReadOnlyDictionary<string, string>? openDocumentTexts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         ArgumentNullException.ThrowIfNull(request);
@@ -1207,6 +1240,7 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
             Microsoft.CodeAnalysis.Project project =
                 context.Workspace.CurrentSolution.GetProject(context.ProjectId)
                 ?? throw new InvalidOperationException($"Could not load project '{projectPath}'.");
+            project = CreateProjectSnapshot(project, openDocumentTexts);
             string targetPath = Path.GetFullPath(Path.Combine(
                 workspaceRoot ?? Path.GetDirectoryName(projectPath)!,
                 request.RelativePath));
@@ -1233,7 +1267,7 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
                 .Where(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                 .ToArray();
 
-            Solution updatedSolution = context.Workspace.CurrentSolution.WithDocumentText(
+            Solution updatedSolution = project.Solution.WithDocumentText(
                 document.Id,
                 SourceText.From(request.ProposedContent));
             Microsoft.CodeAnalysis.Project updatedProject = updatedSolution.GetProject(context.ProjectId)
