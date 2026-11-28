@@ -34,5 +34,8 @@ public enum ImageEditorTool
     Line,
 
     /// <summary>Draws an unfilled axis-aligned rectangle using the selected color and brush size.</summary>
-    Rectangle
+    Rectangle,
+
+    /// <summary>Draws an axis-aligned ellipse using the selected color.</summary>
+    Ellipse
 }

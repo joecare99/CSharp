@@ -31,6 +31,7 @@ public partial class ImageEditorControl : UserControl
     private bool _erasing;
     private bool _lining;
     private bool _rectangle;
+    private bool _ellipse;
     private bool _filledRectangle;
     private long _lineVersion;
     private int _brushSize;
@@ -62,6 +63,7 @@ public partial class ImageEditorControl : UserControl
                 EraserMode.IsChecked = false;
                 LineMode.IsChecked = false;
                 RectangleMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 FillMode.IsChecked = false;
             }
             else CancelDrag(restore: true);
@@ -75,6 +77,7 @@ public partial class ImageEditorControl : UserControl
                 EraserMode.IsChecked = false;
                 LineMode.IsChecked = false;
                 RectangleMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 FillMode.IsChecked = false;
             }
         };
@@ -88,6 +91,7 @@ public partial class ImageEditorControl : UserControl
                 EraserMode.IsChecked = false;
                 LineMode.IsChecked = false;
                 RectangleMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 FillMode.IsChecked = false;
                 if (_editor is not null) _editor.SelectedTool = ImageEditorTool.Brush;
             }
@@ -107,6 +111,7 @@ public partial class ImageEditorControl : UserControl
                 BrushMode.IsChecked = false;
                 LineMode.IsChecked = false;
                 RectangleMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 FillMode.IsChecked = false;
                 if (_editor is not null) _editor.SelectedTool = ImageEditorTool.Eraser;
             }
@@ -126,6 +131,7 @@ public partial class ImageEditorControl : UserControl
                 BrushMode.IsChecked = false;
                 EraserMode.IsChecked = false;
                 RectangleMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 FillMode.IsChecked = false;
                 if (_editor is not null) _editor.SelectedTool = ImageEditorTool.Line;
             }
@@ -145,6 +151,7 @@ public partial class ImageEditorControl : UserControl
                 BrushMode.IsChecked = false;
                 EraserMode.IsChecked = false;
                 LineMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 FillMode.IsChecked = false;
                 if (_editor is not null) _editor.SelectedTool = ImageEditorTool.Rectangle;
             }
@@ -152,6 +159,26 @@ public partial class ImageEditorControl : UserControl
             {
                 CancelBrush();
                 if (_editor?.SelectedTool == ImageEditorTool.Rectangle) _editor.SelectedTool = ImageEditorTool.Select;
+            }
+        };
+        EllipseMode.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != CheckBox.IsCheckedProperty) return;
+            if (EllipseMode.IsChecked == true)
+            {
+                DragCropMode.IsChecked = false;
+                SampleColorMode.IsChecked = false;
+                BrushMode.IsChecked = false;
+                EraserMode.IsChecked = false;
+                LineMode.IsChecked = false;
+                RectangleMode.IsChecked = false;
+                FillMode.IsChecked = false;
+                if (_editor is not null) _editor.SelectedTool = ImageEditorTool.Ellipse;
+            }
+            else
+            {
+                CancelBrush();
+                if (_editor?.SelectedTool == ImageEditorTool.Ellipse) _editor.SelectedTool = ImageEditorTool.Select;
             }
         };
         FilledRectangleMode.PropertyChanged += (_, e) =>
@@ -171,6 +198,7 @@ public partial class ImageEditorControl : UserControl
                 EraserMode.IsChecked = false;
                 LineMode.IsChecked = false;
                 RectangleMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 if (_editor is not null) _editor.SelectedTool = ImageEditorTool.Fill;
             }
             else
@@ -229,8 +257,9 @@ public partial class ImageEditorControl : UserControl
         EraserMode.IsChecked = false;
         LineMode.IsChecked = false;
         RectangleMode.IsChecked = false;
+        EllipseMode.IsChecked = false;
         FillMode.IsChecked = false;
-        if (_editor?.SelectedTool is ImageEditorTool.Brush or ImageEditorTool.Eraser or ImageEditorTool.Line or ImageEditorTool.Rectangle or ImageEditorTool.Fill) _editor.SelectedTool = ImageEditorTool.Select;
+        if (_editor?.SelectedTool is ImageEditorTool.Brush or ImageEditorTool.Eraser or ImageEditorTool.Line or ImageEditorTool.Rectangle or ImageEditorTool.Ellipse or ImageEditorTool.Fill) _editor.SelectedTool = ImageEditorTool.Select;
     }
 
     private void EditorContentChanging(object? sender, EventArgs e)
@@ -260,6 +289,7 @@ public partial class ImageEditorControl : UserControl
                 EraserMode.IsChecked = false;
                 LineMode.IsChecked = false;
                 RectangleMode.IsChecked = false;
+                EllipseMode.IsChecked = false;
                 FillMode.IsChecked = false;
             }
         }
@@ -269,6 +299,7 @@ public partial class ImageEditorControl : UserControl
             EraserMode.IsChecked = _editor?.SelectedTool == ImageEditorTool.Eraser;
             LineMode.IsChecked = _editor?.SelectedTool == ImageEditorTool.Line;
             RectangleMode.IsChecked = _editor?.SelectedTool == ImageEditorTool.Rectangle;
+            EllipseMode.IsChecked = _editor?.SelectedTool == ImageEditorTool.Ellipse;
             FillMode.IsChecked = _editor?.SelectedTool == ImageEditorTool.Fill;
         }
         else if (e.PropertyName == nameof(ImageEditorViewModel.SampledColor))
@@ -333,15 +364,15 @@ public partial class ImageEditorControl : UserControl
             e.Handled = true;
             return;
         }
-        if ((BrushMode.IsChecked == true || EraserMode.IsChecked == true || LineMode.IsChecked == true || RectangleMode.IsChecked == true) && _brushPointer is null &&
+        if ((BrushMode.IsChecked == true || EraserMode.IsChecked == true || LineMode.IsChecked == true || RectangleMode.IsChecked == true || EllipseMode.IsChecked == true) && _brushPointer is null &&
             e.Pointer.Type == PointerType.Mouse &&
             e.GetCurrentPoint(ImageSurface).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed &&
-            (EraserMode.IsChecked != true && LineMode.IsChecked != true && RectangleMode.IsChecked != true ||
+            (EraserMode.IsChecked != true && LineMode.IsChecked != true && RectangleMode.IsChecked != true && EllipseMode.IsChecked != true ||
              (!e.GetCurrentPoint(ImageSurface).Properties.IsRightButtonPressed &&
               !e.GetCurrentPoint(ImageSurface).Properties.IsMiddleButtonPressed)) &&
             _editor?.ActiveDocument is { } brushDocument &&
-            (LineMode.IsChecked != true && RectangleMode.IsChecked != true || !_editor.IsCropSelectionInProgress) &&
-            (_editor.TryGetBrushSize(out _) || RectangleMode.IsChecked == true && FilledRectangleMode.IsChecked == true) &&
+            (LineMode.IsChecked != true && RectangleMode.IsChecked != true && EllipseMode.IsChecked != true || !_editor.IsCropSelectionInProgress) &&
+            (_editor.TryGetBrushSize(out _) || (RectangleMode.IsChecked == true || EllipseMode.IsChecked == true) && FilledRectangleMode.IsChecked == true) &&
             (EraserMode.IsChecked == true || _editor.SampledColor is not null))
         {
             Point brushStart = e.GetPosition(ImageSurface);
@@ -350,7 +381,8 @@ public partial class ImageEditorControl : UserControl
             _brushDocument = brushDocument;
             _erasing = EraserMode.IsChecked == true;
             _lining = LineMode.IsChecked == true;
-            _rectangle = RectangleMode.IsChecked == true;
+            _ellipse = EllipseMode.IsChecked == true;
+            _rectangle = RectangleMode.IsChecked == true || _ellipse;
             _filledRectangle = _rectangle && FilledRectangleMode.IsChecked == true;
             _editor.TryGetBrushSize(out _brushSize);
             if (!_filledRectangle)
@@ -495,7 +527,8 @@ public partial class ImageEditorControl : UserControl
                     end = new Point(Math.Floor(end.X), Math.Floor(end.Y));
                     if (_rectangle)
                     {
-                        if (_filledRectangle) AddFilledRectangle(_brushLast, end);
+                        if (_ellipse) AddEllipse(_brushLast, end);
+                        else if (_filledRectangle) AddFilledRectangle(_brushLast, end);
                         else
                         {
                             var topRight = new Point(end.X, _brushLast.Y);
@@ -516,7 +549,7 @@ public partial class ImageEditorControl : UserControl
                 var color = _brushColor;
                 bool erasing = _erasing;
                 bool shape = _lining || _rectangle;
-                ImageEditorTool tool = _rectangle ? ImageEditorTool.Rectangle : ImageEditorTool.Line;
+                ImageEditorTool tool = _ellipse ? ImageEditorTool.Ellipse : _rectangle ? ImageEditorTool.Rectangle : ImageEditorTool.Line;
                 CancelBrush();
                 long version = _lineVersion;
                 editor.PaintStroke(document, color, pixels, erasing, shape
@@ -626,6 +659,32 @@ public partial class ImageEditorControl : UserControl
                 _brushPixels![y * width + x] = true;
     }
 
+    private void AddEllipse(Point start, Point end)
+    {
+        int width = _brushDocument!.PixelSize.Width, height = _brushDocument.PixelSize.Height;
+        long left = (long)Math.Min(start.X, end.X), right = (long)Math.Max(start.X, end.X);
+        long top = (long)Math.Min(start.Y, end.Y), bottom = (long)Math.Max(start.Y, end.Y);
+        Int128 w = right - left + 1, h = bottom - top + 1;
+        bool Inside(long x, long y)
+        {
+            if (x < left || x > right || y < top || y > bottom) return false;
+            Int128 dx = 2 * x - left - right, dy = 2 * y - top - bottom;
+            return dx * dx * h * h + dy * dy * w * w <= w * w * h * h;
+        }
+        int low = _filledRectangle ? 0 : -(_brushSize / 2);
+        int high = _filledRectangle ? 0 : low + _brushSize - 1;
+        int x0 = (int)Math.Max(-high, left), x1 = (int)Math.Min(width - 1 - low, right);
+        int y0 = (int)Math.Max(-high, top), y1 = (int)Math.Min(height - 1 - low, bottom);
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                if (!Inside(x, y)) continue;
+                if (_filledRectangle) _brushPixels![y * width + x] = true;
+                else if (!Inside(x - 1, y) || !Inside(x + 1, y) || !Inside(x, y - 1) || !Inside(x, y + 1))
+                    AddBrushSegment(new Point(x, y), new Point(x, y));
+            }
+    }
+
     private void AddBrushSegment(Point from, Point to)
     {
         if (_brushDocument is null) return;
@@ -678,6 +737,7 @@ public partial class ImageEditorControl : UserControl
         _brushPixels = null;
         _lining = false;
         _rectangle = false;
+        _ellipse = false;
         _filledRectangle = false;
         if (pointer?.Captured == ImageSurface) pointer.Capture(null);
     }

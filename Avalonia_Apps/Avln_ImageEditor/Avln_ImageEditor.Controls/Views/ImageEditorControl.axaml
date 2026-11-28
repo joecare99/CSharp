@@ -31,11 +31,13 @@
 					IsEnabled="{Binding HasDocument}" />
 		  <CheckBox x:Name="RectangleMode" VerticalAlignment="Center" Content="Rectangle"
 					IsEnabled="{Binding HasDocument}" />
-		  <CheckBox x:Name="FilledRectangleMode" VerticalAlignment="Center" Content="Filled rectangle (ignores size)"
+		  <CheckBox x:Name="EllipseMode" VerticalAlignment="Center" Content="Ellipse"
+					IsEnabled="{Binding HasDocument}" />
+		  <CheckBox x:Name="FilledRectangleMode" VerticalAlignment="Center" Content="Fill rectangle / ellipse (ignores size)"
 					IsEnabled="{Binding HasDocument}" />
 		  <StackPanel>
-			<TextBlock Foreground="#F2F2F2" Text="Brush / eraser / line / rectangle outline size (1–16 px)" />
-			<TextBox x:Name="BrushSizeInput" Width="90" AutomationProperties.Name="Brush, eraser, line and rectangle outline size in pixels"
+			<TextBlock Foreground="#F2F2F2" Text="Brush / eraser / line / shape outline size (1–16 px)" />
+			<TextBox x:Name="BrushSizeInput" Width="90" AutomationProperties.Name="Brush, eraser, line and shape outline size in pixels"
 					 AutomationProperties.HelpText="{Binding BrushSizeError}"
 					 Text="{Binding BrushSizeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 			<TextBlock Foreground="#FFB4AB" Text="{Binding BrushSizeError}" />
