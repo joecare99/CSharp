@@ -1439,6 +1439,59 @@ public sealed class ImageEditingTests
     }, CancellationToken.None);
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task ShapeGestureStateTransitionsPreserveHistory(bool ellipse, bool filledShape) =>
+        await _session.Dispatch(() =>
+    {
+        using var editor = new ImageEditorViewModel();
+        editor.LoadDocument(MakeDocument());
+        editor.ManualColorHex = "#FFFF0000"; editor.ApplyManualColor();
+        editor.FlipHorizontal(); editor.Undo();
+        var state = editor.CaptureDocumentState();
+        var window = new Window { Width = 900, Height = 750, Content = new ImageEditorControl { DataContext = editor } };
+        try
+        {
+            window.Show(); editor.ZoomPercentage = 800; Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var surface = window.GetVisualDescendants().OfType<Grid>().Single(c => c.Name == "ImageSurface");
+            var preview = window.GetVisualDescendants().OfType<LinePreviewOverlay>().Single();
+            var filled = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "FilledRectangleMode");
+            filled.IsChecked = filledShape;
+            ImageEditorTool shape = ellipse ? ImageEditorTool.Ellipse : ImageEditorTool.Rectangle;
+            ImageEditorTool other = ellipse ? ImageEditorTool.Rectangle : ImageEditorTool.Ellipse;
+            Point At(double x, double y) => surface.TranslatePoint(new Point(x, y), window)!.Value;
+            void Down() { editor.SelectedTool = shape; window.MouseDown(At(.5, .5), MouseButton.Left, RawInputModifiers.None); Assert.IsTrue(preview.HasPreview); }
+            void Up() => window.MouseUp(At(2.5, 1.5), MouseButton.Left, RawInputModifiers.None);
+            void CheckCanceled()
+            {
+                Assert.IsFalse(preview.HasPreview);
+                Assert.IsTrue(editor.IsCurrentDocumentState(state));
+                Assert.IsFalse(editor.IsDirty);
+                Assert.IsTrue(editor.RedoCommand.CanExecute(null));
+                CollectionAssert.AreEqual(Pixels, ReadPixels(editor.ActiveDocument!));
+            }
+
+            Down(); editor.SelectedTool = other; editor.SelectedTool = shape; Up(); CheckCanceled();
+            Down(); filled.IsChecked = !filledShape; filled.IsChecked = filledShape; Up(); CheckCanceled();
+            Down(); editor.ManualColorHex = "#FF00FF00"; editor.ApplyManualColor();
+            editor.ManualColorHex = "#FFFF0000"; editor.ApplyManualColor(); Up(); CheckCanceled();
+            Down(); editor.ManualColorHex = "invalid"; editor.ApplyManualColor();
+            Assert.IsTrue(preview.HasPreview);
+            editor.ManualColorHex = "#FFFF0000"; editor.ApplyManualColor();
+            Assert.IsTrue(preview.HasPreview); Up();
+            Assert.IsFalse(preview.HasPreview);
+            Assert.IsTrue(editor.IsDirty);
+            byte[] painted = ReadPixels(editor.ActiveDocument!);
+            Assert.IsFalse(Pixels.SequenceEqual(painted));
+            editor.Undo(); Assert.IsTrue(editor.IsCurrentDocumentState(state));
+            editor.Redo(); CollectionAssert.AreEqual(painted, ReadPixels(editor.ActiveDocument!));
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task RectangleRejectsStaleAndInvalidGestures(bool ellipse) =>
@@ -2302,6 +2355,136 @@ public sealed class ImageEditingTests
         }
         finally { window.Close(); }
     }, CancellationToken.None);
+
+    [TestMethod]
+    public async Task ClearImagePreservesSizeAndSupportsUndoRedoAndPng() =>
+        await _session.Dispatch(() =>
+        {
+            using var editor = new ImageEditorViewModel { AllowClear = false };
+            Assert.IsFalse(editor.ClearImageToTransparentCommand.CanExecute(null));
+            editor.ClearImageToTransparent();
+            Assert.IsFalse(editor.HasDocument);
+            editor.LoadDocument(MakeDocument());
+            int events = 0;
+            editor.ContentChanging += (_, _) => events++;
+            editor.ClearImageToTransparentCommand.Execute(null);
+            Assert.AreEqual(1, events);
+            Assert.AreEqual(new PixelSize(3, 2), editor.ActiveDocument!.PixelSize);
+            Assert.AreEqual("original.png", editor.ActiveDocument.Name);
+            CollectionAssert.AreEqual(new byte[Pixels.Length], ReadPixels(editor.ActiveDocument));
+            Assert.IsTrue(editor.IsDirty);
+            using (var decoded = new ImageEditorViewModel())
+            {
+                decoded.LoadDocument(editor.CapturePngSnapshot().Bytes, "clear.png");
+                CollectionAssert.AreEqual(new byte[Pixels.Length], ReadPixels(decoded.ActiveDocument!));
+            }
+            editor.Undo();
+            CollectionAssert.AreEqual(Pixels, ReadPixels(editor.ActiveDocument!));
+            Assert.IsFalse(editor.IsDirty);
+            Assert.IsFalse(editor.UndoCommand.CanExecute(null));
+            editor.Redo();
+            CollectionAssert.AreEqual(new byte[Pixels.Length], ReadPixels(editor.ActiveDocument!));
+            Assert.IsTrue(editor.IsDirty);
+            Assert.AreEqual(3, events);
+            return true;
+        }, CancellationToken.None);
+
+    [TestMethod]
+    public async Task ClearImageNoOpPreservesDirtyRedoAndPendingFill() =>
+        await _session.Dispatch(() =>
+        {
+            using var editor = new ImageEditorViewModel();
+            editor.LoadDocument(MakeDocument());
+            editor.ClearImageToTransparent();
+            editor.SelectedTool = ImageEditorTool.Fill;
+            editor.ManualColorHex = "#FF0000FF"; editor.ApplyManualColor();
+            var gate = new Queue<Action>();
+            editor.ScheduleFill = gate.Enqueue;
+            editor.FloodFill(editor.ActiveDocument!, editor.SampledColor!.Value, 0, 0, (_, _) => { });
+            while (gate.Count != 0) gate.Dequeue()();
+            editor.Undo();
+            Assert.IsTrue(editor.IsDirty);
+            Assert.IsTrue(editor.RedoCommand.CanExecute(null));
+            editor.SelectedTool = ImageEditorTool.Fill;
+            editor.FloodFill(editor.ActiveDocument!, editor.SampledColor!.Value, 0, 0, (_, _) => { });
+            Assert.IsTrue(editor.IsFillInProgress);
+            var state = editor.CaptureDocumentState();
+            int events = 0;
+            editor.ContentChanging += (_, _) => events++;
+            editor.ClearImageToTransparent();
+            Assert.IsTrue(editor.IsCurrentDocumentState(state));
+            Assert.IsTrue(editor.IsDirty);
+            Assert.IsTrue(editor.RedoCommand.CanExecute(null));
+            Assert.IsTrue(editor.IsFillInProgress);
+            Assert.AreEqual(0, events);
+            editor.CancelPendingFill();
+            while (gate.Count != 0) gate.Dequeue()();
+            editor.MarkSaved(editor.CapturePngSnapshot());
+            editor.ClearImageToTransparent();
+            Assert.IsFalse(editor.IsDirty);
+            Assert.IsTrue(editor.RedoCommand.CanExecute(null));
+            Assert.AreEqual(0, events);
+            editor.Redo();
+            Assert.AreNotEqual(0, ReadPixels(editor.ActiveDocument!)[3]);
+            return true;
+        }, CancellationToken.None);
+
+    [TestMethod]
+    public async Task ClearImageCancelsPendingFillAndStaleChunks() =>
+        await _session.Dispatch(() =>
+        {
+            using var editor = new ImageEditorViewModel();
+            editor.LoadDocument(MakeFillDocument());
+            byte[] original = ReadPixels(editor.ActiveDocument!);
+            editor.SelectedTool = ImageEditorTool.Fill;
+            editor.ManualColorHex = "#FF0000FF"; editor.ApplyManualColor();
+            var gate = new Queue<Action>();
+            editor.ScheduleFill = gate.Enqueue;
+            editor.FloodFill(editor.ActiveDocument!, editor.SampledColor!.Value, 64, 64, (_, _) => { });
+            gate.Dequeue()();
+            Assert.IsTrue(editor.IsFillInProgress);
+            editor.ClearImageToTransparent();
+            Assert.IsFalse(editor.IsFillInProgress);
+            while (gate.Count != 0) gate.Dequeue()();
+            CollectionAssert.AreEqual(new byte[128 * 128 * 4], ReadPixels(editor.ActiveDocument!));
+            editor.Undo();
+            CollectionAssert.AreEqual(original, ReadPixels(editor.ActiveDocument!));
+            return true;
+        }, CancellationToken.None);
+
+    [TestMethod]
+    public async Task ClearImageButtonCancelsCapturedBrush() =>
+        await _session.Dispatch(() =>
+        {
+            using var editor = new ImageEditorViewModel();
+            var control = new ImageEditorControl { DataContext = editor };
+            var window = new Window { Width = 900, Height = 750, Content = control };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Clear image to transparent"));
+                Assert.IsFalse(button.IsEffectivelyEnabled);
+                editor.LoadDocument(MakeDocument());
+                editor.ZoomPercentage = 800;
+                editor.ManualColorHex = "#FFFF00FF"; editor.ApplyManualColor();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Assert.IsTrue(button.IsEffectivelyEnabled);
+                var surface = window.GetVisualDescendants().OfType<Grid>().Single(c => c.Name == "ImageSurface");
+                editor.SelectedTool = ImageEditorTool.Brush;
+                Point point = surface.TranslatePoint(new Point(.5, .5), window)!.Value;
+                window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
+                Assert.IsNotNull(typeof(ImageEditorControl).GetField("_brushPointer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(control));
+                button.Command!.Execute(null);
+                window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+                CollectionAssert.AreEqual(new byte[Pixels.Length], ReadPixels(editor.ActiveDocument!));
+                editor.Undo();
+                CollectionAssert.AreEqual(Pixels, ReadPixels(editor.ActiveDocument!));
+                Assert.IsFalse(editor.UndoCommand.CanExecute(null));
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
 
     [TestMethod]
     public async Task GrayscalePreservesAlphaDimensionsHistoryAndPng() =>
