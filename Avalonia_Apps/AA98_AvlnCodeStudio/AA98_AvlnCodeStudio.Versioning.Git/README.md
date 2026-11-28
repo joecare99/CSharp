@@ -26,9 +26,15 @@ shows the status error, and clears it on a later successful inspection or
 provider change; obsolete results do not replace a newer workspace.
 
 The protocol cannot detect truncation exactly at a complete record boundary,
-or a client that incorrectly returns success with empty output. Repository
-discovery and branch failures retain their existing behavior; requests with
-`IncludeChanges = false` intentionally do not inspect local changes.
+or a client that incorrectly returns success with empty output. In particular,
+if a rename/copy source is missing and the next NUL-terminated record is
+mistakenly consumed as that source, the bytes are indistinguishable from a
+valid source filename that happens to look like a status record. Similarly, a
+source truncated to another nonempty NUL-terminated filename cannot be
+detected. A missing source at the end of the output, an empty source or a
+missing final terminator is rejected.
+Repository discovery and branch failures retain their existing behavior;
+requests with `IncludeChanges = false` intentionally do not inspect local changes.
 
 The public legacy `ParseChanges` method accepts the original line-oriented
 porcelain format for compatibility, but does not decode Git's quoted paths;
@@ -48,7 +54,10 @@ identity and settings, compares the real Git `-z` output and adapter results,
 and removes it afterward. It exercises spaces, non-ASCII, a staged rename with
 an unstaged edit, modified, untracked and ignored paths. Linux additionally
 tests quote, backslash, newline and ` -> ` characters; these characters are
-not all legal Windows filenames. The root integration test also creates roots
+not all legal Windows filenames. It also checks a rename source named
+`M  source.txt`, which resembles an entire status record; fake-runner tests
+cover the same ambiguity for both renames and copies and incomplete sources.
+The root integration test also creates roots
 and nested request paths containing spaces and non-ASCII; on Linux it checks
 leading/trailing spaces, newline, CR, quotes and backslash, including a final
 newline in a root. It checks root, branch, modified path, and propagation of a
