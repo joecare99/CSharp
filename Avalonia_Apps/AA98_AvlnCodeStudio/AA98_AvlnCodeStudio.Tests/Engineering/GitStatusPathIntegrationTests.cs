@@ -14,6 +14,103 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class GitStatusPathIntegrationTests
 {
     [TestMethod]
+    public async Task GetStatusAsync_DiscoversRealRepositoryFromUnusualDirectories()
+    {
+        DirectoryInfo? projectRoot = new(Environment.CurrentDirectory);
+        while (projectRoot is not null && !File.Exists(Path.Combine(projectRoot.FullName, "AA98_AvlnCodeStudio.slnx")))
+        {
+            projectRoot = projectRoot.Parent;
+        }
+        Assert.IsNotNull(projectRoot, "The fixture must run inside the workspace.");
+        string fixture = Path.Combine(projectRoot.FullName, ".git-root-fixture-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixture);
+        try
+        {
+            string[] names = OperatingSystem.IsLinux()
+                ? [" Repo ä space ", " Repo ä newline\n", " Repo ä back\\slash ", " Repo ä quote\"and\r"]
+                : ["Repo ä space"];
+            foreach (string name in names)
+            {
+                string root = Path.Combine(fixture, name);
+                try
+                {
+                    Directory.CreateDirectory(root);
+                }
+                catch (IOException exception) when (IsUnsupportedUnixName(exception))
+                {
+                    Assert.Inconclusive("The fixture filesystem does not support the tested Unix directory names.");
+                    throw;
+                }
+                string nested = Path.Combine(root, OperatingSystem.IsLinux() ? " sub ä\\dir\n " : "sub ä space");
+                try
+                {
+                    Directory.CreateDirectory(nested);
+                }
+                catch (IOException exception) when (IsUnsupportedUnixName(exception))
+                {
+                    Assert.Inconclusive("The fixture filesystem does not support the tested Unix directory names.");
+                    throw;
+                }
+                await Git(root, "init", "--quiet");
+                await Git(root, "config", "--local", "user.name", "Fixture");
+                await Git(root, "config", "--local", "user.email", "fixture@example.invalid");
+                await Git(root, "config", "--local", "commit.gpgsign", "false");
+                await Git(root, "checkout", "--quiet", "-b", "fixture-branch");
+                await File.WriteAllTextAsync(Path.Combine(root, "tracked ä.txt"), "initial\n");
+                await Git(root, "add", "--all");
+                await Git(root, "commit", "--quiet", "-m", "fixture");
+                await File.AppendAllTextAsync(Path.Combine(root, "tracked ä.txt"), "modified\n");
+
+                GitVersionControlService service = new(new GitCommandRunner());
+                VersionControlStatus status = await service.GetStatusAsync(new VersionControlStatusRequest { RepositoryContextPath = nested });
+                Assert.IsTrue(status.IsRepositoryRootDiscovered);
+                AssertRepositoryRoot(root, fixture, status.RepositoryRootPath);
+                Assert.AreEqual(name, status.RepositoryName);
+                Assert.AreEqual("fixture-branch", status.ActiveReferenceName);
+                Assert.AreEqual(VersionControlReferenceKind.Branch, status.ActiveReferenceKind);
+                Assert.IsTrue(status.HasLocalChanges);
+                AssertChange(status, "tracked ä.txt", VersionControlChangeKind.Modified, staged: false, ignored: false);
+                Assert.AreEqual(1, status.Changes.Count);
+
+                VersionControlStatus fromRoot = await service.GetStatusAsync(new VersionControlStatusRequest { RepositoryRootPath = root });
+                AssertRepositoryRoot(root, fixture, fromRoot.RepositoryRootPath);
+                Assert.AreEqual("fixture-branch", fromRoot.ActiveReferenceName);
+                AssertChange(fromRoot, "tracked ä.txt", VersionControlChangeKind.Modified, staged: false, ignored: false);
+
+                await Assert.ThrowsExactlyAsync<System.ComponentModel.Win32Exception>(
+                    () => service.GetStatusAsync(new VersionControlStatusRequest { RepositoryContextPath = Path.Combine(nested, "missing") }));
+            }
+        }
+        finally
+        {
+            foreach (string file in Directory.EnumerateFiles(fixture, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+            Directory.Delete(fixture, recursive: true);
+        }
+    }
+
+    private static bool IsUnsupportedUnixName(IOException exception)
+        => OperatingSystem.IsLinux() && (exception.HResult & 0xFFFF) is 22 or 38 or 95;
+
+    private static void AssertRepositoryRoot(string expected, string fixture, string actual)
+    {
+        string fullActual = Path.GetFullPath(actual);
+        if (OperatingSystem.IsWindows())
+        {
+            // Git may resolve a substituted drive or junction to its physical path.
+            Assert.AreEqual(Path.GetFileName(expected), Path.GetFileName(fullActual));
+            Assert.AreEqual(Path.GetFileName(fixture), Path.GetFileName(Path.GetDirectoryName(fullActual)));
+            Assert.IsTrue(File.Exists(Path.Combine(fullActual, ".git", "HEAD")));
+        }
+        else
+        {
+            Assert.AreEqual(Path.GetFullPath(expected), fullActual);
+        }
+    }
+
+    [TestMethod]
     public async Task GetStatusAsync_PreservesRealGitPathsAndRenameDirection()
     {
         DirectoryInfo? projectRoot = new(Environment.CurrentDirectory);

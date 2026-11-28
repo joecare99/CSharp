@@ -80,7 +80,7 @@ public sealed class WorkspaceVersionControlServiceTests
                     ExitCode = 0,
                     StandardOutput = "main",
                 }));
-            gitRunner.RunAsync(root, "status --porcelain --ignored", Arg.Any<CancellationToken>())
+            gitRunner.RunAsync(root, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(new GitCommandResult { ExitCode = 0 }));
             SvnVersionControlService svn = new(svnRunner);
             GitVersionControlService git = new(gitRunner);

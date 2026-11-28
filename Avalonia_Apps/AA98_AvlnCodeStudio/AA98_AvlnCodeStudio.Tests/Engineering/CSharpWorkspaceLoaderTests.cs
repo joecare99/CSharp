@@ -43,6 +43,137 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class CSharpWorkspaceLoaderTests
 {
     [TestMethod]
+    public async Task BindingSemanticDiskSnapshot_TracksReferencedAndLinkedSources()
+    {
+        string root = Path.Combine(Environment.CurrentDirectory, $"BindingDiskSnapshot_{Guid.NewGuid():N}");
+        string consumer = Path.Combine(root, "Consumer");
+        string library = Path.Combine(root, "Library");
+        Directory.CreateDirectory(consumer);
+        Directory.CreateDirectory(library);
+        try
+        {
+            string projectPath = Path.Combine(consumer, "Consumer.csproj");
+            string libraryPath = Path.Combine(library, "Library.cs");
+            string linkedPath = Path.Combine(root, "Linked.cs");
+            string addedPath = Path.Combine(library, "Added.cs");
+            string imports = Path.Combine(library, "Imports");
+            Directory.CreateDirectory(imports);
+            string importedPath = Path.Combine(imports, "Library.props");
+            string nestedPath = Path.Combine(library, "Nested.props");
+            string designPath = Path.Combine(library, "DesignOnly.props");
+            string optionalPath = Path.Combine(imports, "Extra.targets");
+            string directoryProps = Path.Combine(root, "Directory.Build.props");
+            const string nested = "<Project><PropertyGroup><DefineConstants>$(DefineConstants)</DefineConstants></PropertyGroup></Project>";
+            const string project = """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup>
+                  <ItemGroup><ProjectReference Include="../Library/Library.csproj" /><Compile Include="../Linked.cs" Link="Linked.cs" /></ItemGroup>
+                </Project>
+                """;
+            const string libraryProject = """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup>
+                  <Import Project="Imports/*.props" />
+                  <Import Project="Imports/*.targets" />
+                  <Import Project="DesignOnly.props" Condition="'$(DesignTimeBuild)' == 'true'" />
+                </Project>
+                """;
+            const string source = "public class Library { public int Value => 1; }";
+            const string linked = "public class Linked { }";
+            await File.WriteAllTextAsync(projectPath, project);
+            await File.WriteAllTextAsync(directoryProps, "<Project />");
+            await File.WriteAllTextAsync(Path.Combine(consumer, "Consumer.cs"), "public class Consumer { public Library Value = new(); }");
+            await File.WriteAllTextAsync(Path.Combine(library, "Library.csproj"), libraryProject);
+            await File.WriteAllTextAsync(importedPath, "<Project><Import Project=\"../Nested.props\" /></Project>");
+            await File.WriteAllTextAsync(nestedPath, nested);
+            await File.WriteAllTextAsync(designPath, "<Project />");
+            await File.WriteAllTextAsync(libraryPath, source);
+            await File.WriteAllTextAsync(linkedPath, linked);
+            ProcessStartInfo buildInfo = new("dotnet")
+            {
+                WorkingDirectory = root,
+                ArgumentList = { "build", projectPath, "--verbosity", "quiet" },
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            ClearInheritedMsBuildEnvironment(buildInfo);
+            using (Process build = Process.Start(buildInfo)!)
+            {
+                Task<string> output = build.StandardOutput.ReadToEndAsync();
+                Task<string> error = build.StandardError.ReadToEndAsync();
+                await build.WaitForExitAsync();
+                Assert.AreEqual(0, build.ExitCode, $"{await output}{await error}");
+            }
+
+            using CSharpSyntaxDiagnosticService service = new();
+            Dictionary<string, string> overlays = new(WorkspacePathIdentity.Comparer);
+            BindingSemanticDiskSnapshot snapshot = await service.CaptureBindingSemanticDiskSnapshotAsync(projectPath, overlays);
+            Assert.IsTrue(snapshot.IsCurrent());
+
+            string nugetProps = Path.Combine(consumer, "obj", "Consumer.csproj.nuget.g.props");
+            byte[] originalNugetProps = await File.ReadAllBytesAsync(nugetProps);
+            await File.AppendAllTextAsync(nugetProps, "\n<!-- external -->");
+            Assert.IsFalse(snapshot.IsCurrent(), "A NuGet-generated import edit was missed.");
+            await File.WriteAllBytesAsync(nugetProps, originalNugetProps);
+            await File.WriteAllTextAsync(directoryProps, "<Project><PropertyGroup><RootNamespace>Other</RootNamespace></PropertyGroup></Project>");
+            Assert.IsFalse(snapshot.IsCurrent(), "A Directory.Build import edit was missed.");
+            await File.WriteAllTextAsync(directoryProps, "<Project />");
+            await File.WriteAllTextAsync(nestedPath, nested.Replace("$(DefineConstants)", "$(DefineConstants);EXTERNAL", StringComparison.Ordinal));
+            Assert.IsFalse(snapshot.IsCurrent(), "A referenced project's nested import edit was missed.");
+            await File.WriteAllTextAsync(nestedPath, nested);
+            File.Delete(nestedPath);
+            Assert.IsFalse(snapshot.IsCurrent(), "A missing required nested import was missed.");
+            await File.WriteAllTextAsync(nestedPath, nested);
+            await File.WriteAllTextAsync(designPath, "<Project><PropertyGroup><DefineConstants>DESIGN_CHANGE</DefineConstants></PropertyGroup></Project>");
+            Assert.IsFalse(snapshot.IsCurrent(), "A design-time-only import edit was missed.");
+            await File.WriteAllTextAsync(designPath, "<Project />");
+            await File.WriteAllTextAsync(optionalPath, "<Project />");
+            Assert.IsFalse(snapshot.IsCurrent(), "A new wildcard import was missed.");
+            File.Delete(optionalPath);
+            File.Delete(importedPath);
+            Assert.IsFalse(snapshot.IsCurrent(), "A removed import was missed.");
+            await File.WriteAllTextAsync(importedPath, "<Project><Import Project=\"../Nested.props\" /></Project>");
+            Assert.IsTrue(snapshot.IsCurrent());
+            await File.WriteAllTextAsync(projectPath, project.Replace(
+                "<ProjectReference Include=\"../Library/Library.csproj\" />",
+                "<ProjectReference Include=\"../Library/Library.csproj\" AdditionalProperties=\"CustomFlag=true\" />",
+                StringComparison.Ordinal));
+            Assert.IsFalse(snapshot.IsCurrent(), "Reference global property overrides must fail closed.");
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(
+                () => service.CaptureBindingSemanticDiskSnapshotAsync(projectPath, overlays));
+            await File.WriteAllTextAsync(projectPath, project);
+
+            await File.WriteAllTextAsync(libraryPath, source + "\n// external");
+            Assert.IsFalse(snapshot.IsCurrent(), "Referenced project source edit was missed.");
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(
+                () => service.CaptureBindingSemanticDiskSnapshotAsync(projectPath, overlays));
+            overlays[WorkspacePathIdentity.Normalize(libraryPath)] = source + "\n// unsaved buffer";
+            BindingSemanticDiskSnapshot overlaySnapshot = await service.CaptureBindingSemanticDiskSnapshotAsync(projectPath, overlays);
+            Assert.IsTrue(overlaySnapshot.IsCurrent(), "A distinct open overlay must be preserved.");
+            await File.WriteAllTextAsync(libraryPath, source);
+            Assert.IsFalse(overlaySnapshot.IsCurrent(), "Disk changes beneath an overlay were missed.");
+            overlays.Clear();
+
+            await File.WriteAllTextAsync(linkedPath, linked + "\n// external");
+            Assert.IsFalse(snapshot.IsCurrent(), "Linked source edit was missed.");
+            await File.WriteAllTextAsync(linkedPath, linked);
+            await File.WriteAllTextAsync(addedPath, "public class Added { }");
+            Assert.IsFalse(snapshot.IsCurrent(), "A newly included source was missed.");
+            File.Delete(addedPath);
+            File.Delete(libraryPath);
+            Assert.IsFalse(snapshot.IsCurrent(), "A removed referenced source was missed.");
+            await File.WriteAllTextAsync(libraryPath, source);
+            Assert.IsTrue(snapshot.IsCurrent());
+            Assert.IsTrue(snapshot.Matches(await service.CaptureBindingSemanticDiskSnapshotAsync(projectPath, overlays)));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task ProjectSave_QueuesReferenceSnapshotRefreshBehindRunningAnalysis()
     {
         string root = Path.Combine(Environment.CurrentDirectory, $"ReferenceSaveGate_{Guid.NewGuid():N}");
@@ -1199,7 +1330,7 @@ public sealed class CSharpWorkspaceLoaderTests
 
             int reviews = 0;
             WorkspaceFileChangeProposal? proposal = null;
-            viewModel.ReviewWorkspaceFileChangesAsync = (candidate, _) =>
+            viewModel.ReviewBindingChangesAsync = (candidate, _, _) =>
             {
                 reviews++;
                 proposal = candidate;
@@ -1210,7 +1341,7 @@ public sealed class CSharpWorkspaceLoaderTests
                 .GetField("_workspaceGate", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(syntaxService)!);
 
-            foreach (string change in new[] { "member", "mode", "trigger", "unchanged" })
+            foreach (string change in new[] { "member", "mode", "trigger", "mode-aba", "trigger-aba", "unchanged" })
             {
                 viewModel.AxamlDesigner.SetBindingContext([]);
                 AxamlBindingRowViewModel row = viewModel.AxamlDesigner.BindingRows.Single();
@@ -1234,6 +1365,16 @@ public sealed class CSharpWorkspaceLoaderTests
                     else if (change == "trigger")
                     {
                         row.UpdateSourceTrigger = AxamlBindingUpdateSourceTrigger.LostFocus;
+                    }
+                    else if (change == "mode-aba")
+                    {
+                        row.BindingMode = AxamlBindingMode.OneWay;
+                        row.BindingMode = AxamlBindingMode.TwoWay;
+                    }
+                    else if (change == "trigger-aba")
+                    {
+                        row.UpdateSourceTrigger = AxamlBindingUpdateSourceTrigger.LostFocus;
+                        row.UpdateSourceTrigger = AxamlBindingUpdateSourceTrigger.Default;
                     }
                 }
                 finally
@@ -1304,7 +1445,7 @@ public sealed class CSharpWorkspaceLoaderTests
                 projectPath,
                 """
                 <Project Sdk="Microsoft.NET.Sdk">
-                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup>
                   <ItemGroup><PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" /></ItemGroup>
                 </Project>
                 """);
@@ -1367,9 +1508,10 @@ public sealed class CSharpWorkspaceLoaderTests
             binding.NewMemberName = "Caption";
 
             WorkspaceFileChangeProposal? reviewedProposal = null;
-            viewModel.ReviewWorkspaceFileChangesAsync = (proposal, cancellationToken) =>
+            viewModel.ReviewBindingChangesAsync = (proposal, isCurrent, cancellationToken) =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                Assert.IsTrue(isCurrent());
                 reviewedProposal = proposal;
                 viewModel.WorkspaceFileChangeService.Apply(proposal, confirmed: true);
                 return Task.FromResult(true);

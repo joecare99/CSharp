@@ -42,11 +42,11 @@ public class GitVersionControlServiceTests
                 StandardOutput = "main",
             }));
         gitCommandRunner
-            .RunAsync(repositoryRootPath, "status --porcelain --ignored", Arg.Any<CancellationToken>())
+            .RunAsync(repositoryRootPath, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new GitCommandResult
             {
                 ExitCode = 0,
-                StandardOutput = "M  src/Program.cs\n M README.md\nR  old.txt -> new.txt\n!! bin/Debug/temp.bin",
+                StandardOutput = "M  src/Program.cs\0 M README.md\0R  new.txt\0old.txt\0!! bin/Debug/temp.bin\0",
             }));
 
         GitVersionControlService service = new(gitCommandRunner);
@@ -117,7 +117,7 @@ public class GitVersionControlServiceTests
                 StandardOutput = "abc1234",
             }));
         gitCommandRunner
-            .RunAsync(repositoryRootPath, "status --porcelain --ignored", Arg.Any<CancellationToken>())
+            .RunAsync(repositoryRootPath, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new GitCommandResult
             {
                 ExitCode = 0,
@@ -194,7 +194,7 @@ public class GitVersionControlServiceTests
                 StandardOutput = "main",
             }));
         gitCommandRunner
-            .RunAsync(repositoryRootPath, "status --porcelain --ignored", Arg.Any<CancellationToken>())
+            .RunAsync(repositoryRootPath, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new GitCommandResult
             {
                 ExitCode = 0,
@@ -247,7 +247,7 @@ public class GitVersionControlServiceTests
         Assert.IsFalse(status.HasLocalChanges);
         Assert.AreEqual(0, status.Changes.Count);
         await gitCommandRunner.DidNotReceive()
-            .RunAsync(repositoryRootPath, "status --porcelain --ignored", Arg.Any<CancellationToken>());
+            .RunAsync(repositoryRootPath, "status --porcelain=v1 -z --ignored", Arg.Any<CancellationToken>());
     }
 
     /// <summary>
