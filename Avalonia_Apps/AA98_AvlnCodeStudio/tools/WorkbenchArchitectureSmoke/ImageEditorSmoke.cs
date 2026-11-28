@@ -62,6 +62,45 @@ internal static partial class Program
         await VerifyImageDpiRenderingAsync(window, tab.View, image, initial);
         Check(!tab.IsDirty && image.CapturePngSnapshot().Bytes.SequenceEqual(initial),
             "The DPI rendering probe did not restore the clean image.");
+        Button clear = imageButtons.Single(button => ReferenceEquals(button.Command, image.ClearImageToTransparentCommand));
+        Check(clear.IsEffectivelyVisible && clear.IsEffectivelyEnabled && !image.AllowClear
+            && image.ClearImageToTransparentCommand.CanExecute(null),
+            "The clear-to-transparent action was unavailable when document closing was disabled.");
+        Invoke(tab.View, "Clear image to transparent");
+        byte[] cleared = image.CapturePngSnapshot().Bytes;
+        Check(!tab.IsPreview && tab.IsDirty && image.IsDirty && ImageSize(image) == (2, 3)
+            && IsTransparentPng(cleared) && (await File.ReadAllBytesAsync(source)).SequenceEqual(sourceBytes),
+            "Clear did not pin the tab and make every pixel transparent without changing the source.");
+        int clearChanges = 0;
+        EventHandler clearChanging = (_, _) => clearChanges++;
+        image.ContentChanging += clearChanging;
+        Invoke(tab.View, "Clear image to transparent");
+        image.ContentChanging -= clearChanging;
+        Check(clearChanges == 0 && tab.IsDirty && image.CapturePngSnapshot().Bytes.SequenceEqual(cleared),
+            "Clearing an already transparent image changed the document.");
+        image.UndoCommand.Execute(null);
+        Check(!tab.IsDirty && !image.IsDirty && ImageSize(image) == (2, 3)
+            && image.CapturePngSnapshot().Bytes.SequenceEqual(initial) && image.RedoCommand.CanExecute(null),
+            "One undo after repeated clear did not restore the clean original.");
+        image.RedoCommand.Execute(null);
+        Check(tab.IsDirty && ImageSize(image) == (2, 3)
+            && image.CapturePngSnapshot().Bytes.SequenceEqual(cleared) && IsTransparentPng(cleared),
+            "Redo did not restore the transparent image.");
+        image.RotateRightCommand.Execute(null);
+        image.UndoCommand.Execute(null);
+        Check(image.RedoCommand.CanExecute(null) && image.CapturePngSnapshot().Bytes.SequenceEqual(cleared),
+            "Undo of the transparent rotation did not retain redo.");
+        clearChanges = 0;
+        image.ContentChanging += clearChanging;
+        Invoke(tab.View, "Clear image to transparent");
+        image.ContentChanging -= clearChanging;
+        Check(clearChanges == 0 && image.RedoCommand.CanExecute(null)
+            && image.CapturePngSnapshot().Bytes.SequenceEqual(cleared),
+            "A no-op clear discarded redo or changed the document.");
+        image.RedoCommand.Execute(null);
+        Check(ImageSize(image) == (3, 2), "Redo after a no-op clear did not restore the rotation.");
+        image.UndoCommand.Execute(null);
+        image.UndoCommand.Execute(null);
         Check(grayscale.IsEnabled, "The grayscale button is not available.");
         Invoke(tab.View, "Convert to grayscale");
         byte[] gray = image.CapturePngSnapshot().Bytes;
@@ -328,6 +367,37 @@ internal static partial class Program
         Check((await File.ReadAllBytesAsync(second)).SequenceEqual(finalSnapshot),
             "Discarding unsaved image edits changed the saved output.");
 
+        explorer.SelectedItem = null;
+        explorer.SelectedItem = FindItem(explorer.RootItems, source);
+        await WaitForActiveAsync(workbench, source);
+        EditorTabViewModel clearTab = workbench.ActiveEditorTab;
+        ImageEditorViewModel clearImage = (ImageEditorViewModel)clearTab.View.DataContext!;
+        await WaitUntilAsync(() => window.GetVisualDescendants().Contains(clearTab.View)
+            && clearTab.View.GetVisualDescendants().OfType<Button>()
+                .Any(button => ReferenceEquals(button.Command, clearImage.ClearImageToTransparentCommand)),
+            "the reopened image editor clear action");
+        Invoke(clearTab.View, "Clear image to transparent");
+        byte[] clearSnapshot = clearImage.CapturePngSnapshot().Bytes;
+        s_imageSavePath = source;
+        await clearTab.SaveAsCommand.ExecuteAsync(null);
+        Check(clearTab.IsDirty && (await File.ReadAllBytesAsync(source)).SequenceEqual(sourceBytes),
+            "Save As after clear overwrote the source image.");
+        string clearExport = Path.Combine(fixture, "Clear-export.png");
+        s_imageSavePath = clearExport;
+        await clearTab.SaveAsCommand.ExecuteAsync(null);
+        byte[] exportedClear = await File.ReadAllBytesAsync(clearExport);
+        Check(!clearTab.IsDirty && !clearImage.IsDirty && WorkspacePathIdentity.AreEqual(clearTab.FilePath!, clearExport)
+            && exportedClear.SequenceEqual(clearSnapshot) && IsTransparentPng(exportedClear)
+            && ImageSize(clearImage) == (2, 3) && (await File.ReadAllBytesAsync(source)).SequenceEqual(sourceBytes),
+            "Save As did not export the cleared PNG independently of the source.");
+        clearImage.UndoCommand.Execute(null);
+        Check(clearTab.IsDirty && clearImage.CapturePngSnapshot().Bytes.SequenceEqual(initial),
+            "Undo after saving clear did not restore the original as an unsaved edit.");
+        clearImage.RedoCommand.Execute(null);
+        Check(!clearTab.IsDirty && clearImage.CapturePngSnapshot().Bytes.SequenceEqual(exportedClear),
+            "Redo after saving clear did not restore the clean exported image.");
+        Check(workbench.EditorWorkspace.TryClose(clearTab), "The saved cleared image tab did not close.");
+
         foreach (string extension in new[] { "jpg", "bmp" })
         {
             string input = Path.Combine(fixture, $"Editable.{extension}");
@@ -370,6 +440,22 @@ internal static partial class Program
         using MemoryStream stream = new(image.CapturePngSnapshot().Bytes);
         using Bitmap bitmap = new(stream);
         return (bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+    }
+
+    private static bool IsTransparentPng(byte[] bytes)
+    {
+        using MemoryStream stream = new(bytes);
+        using Bitmap bitmap = new(stream);
+        using var copy = new WriteableBitmap(bitmap.PixelSize, new Vector(96, 96), PixelFormats.Bgra8888, AlphaFormat.Premul);
+        using var buffer = copy.Lock();
+        bitmap.CopyPixels(buffer);
+        byte[] row = new byte[bitmap.PixelSize.Width * 4];
+        for (int y = 0; y < bitmap.PixelSize.Height; y++)
+        {
+            Marshal.Copy(IntPtr.Add(buffer.Address, y * buffer.RowBytes), row, 0, row.Length);
+            if (row.Any(value => value != 0)) return false;
+        }
+        return true;
     }
 
     private static async Task VerifyImageDpiRenderingAsync(Window window, Control view, ImageEditorViewModel editor, byte[] original)

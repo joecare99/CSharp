@@ -112,6 +112,41 @@ The outline follows zoom and does not change PNG export, dirty state or redo.
 The reset checks the full image coordinates and hidden outline, unchanged PNG bytes,
 document and dirty state, undo/redo availability and `ContentChanging` notifications.
 It is a programmatic button invocation, not physical input.
+The clear-to-transparent check locates the visible shared button by its command
+binding and invokes its automation provider in the Workbench window, even with
+`AllowClear=false` (which disables closing the document, not clearing pixels).
+It checks every decoded BGRA pixel and dimensions, preview pinning and dirty
+state, undo/redo, repeat-clear no-op and redo preservation. A separate reopened
+fixture checks rejection of Save As to the source, transparent PNG export to a
+new path, source preservation and undo/redo across the saved state. The picker
+is controlled and the invocation is programmatic: neither native picker nor
+physical GUI or accessibility acceptance is covered.
+On 2026-11-29, Windows SDK 11.0.100/net10 built this smoke and passed
+`--image-only` from an isolated physical-path scratch directory. The incremental
+build had 16 warnings (NU1701, dependency target-framework support and
+AVA2003); the initial build had 17 warnings and failed with three CS0103 errors
+while a separate C# editor change was incomplete. A retry after that file
+appeared passed. `dotnet format whitespace . --folder --include
+tools\WorkbenchArchitectureSmoke\ImageEditorSmoke.cs --verify-no-changes
+--verbosity minimal` passed. No warning suppression was added.
+WSLg Ubuntu 26.04, Linux SDK 10.0.404/net10 also built and passed
+`--image-only` with a separate graph and scratch directory. Its build reported
+20 warnings (including NU1701, CS8600/CS8603, CA1416 and AVA2003). Restore
+initially logged a 60-second timeout downloading ICSharpCode.Decompiler
+11.2.0.10050, but ultimately succeeded. An initial WSL launcher failed due to
+shell quoting and reported a systemd user-session startup warning; the
+successful launch used a script in its isolated root. Neither run required
+an SVN installation or system changes.
+
+Both runs exported `HostArtifactRoot` and `CustomAfterDirectoryBuildProps`
+before evaluation, and isolated `DOTNET_CLI_HOME`, temp and scratch directories.
+They set `DOTNET_GENERATE_ASPNET_CERTIFICATE=false`,
+`DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1`, `MSBUILDDISABLENODEREUSE=1` and
+`DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1`. The build command was `dotnet build
+tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj --framework
+net10.0 --verbosity minimal -m:2`; the Windows retry added `--no-restore`.
+Each smoke ran the built `WorkbenchArchitectureSmoke.dll --image-only` from
+its own scratch directory. The owned roots were removed after the runs.
 The color-sampling follow-up uses the actual AA98 image tab and a synthetic
 Avalonia pointer-pressed event routed to the window's hit-tested image target.
 At 96 and 192 bitmap DPI it samples half-alpha red, fully transparent and
