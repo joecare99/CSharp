@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup Condition="'$(HostArtifactRoot)' == '' and '$(UpDir)' == ''">
+    <HostOutputRoot Condition="'$(HostOutputRoot)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)..\bin\windows</HostOutputRoot>
+    <HostIntermediateRoot Condition="'$(HostIntermediateRoot)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)..\obj.net\windows</HostIntermediateRoot>
+    <HostOutputRoot Condition="'$(HostOutputRoot)' == '' and '$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory)..\bin\linux</HostOutputRoot>
+    <HostIntermediateRoot Condition="'$(HostIntermediateRoot)' == '' and '$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory)..\obj.net\linux</HostIntermediateRoot>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(HostArtifactRoot)' != ''">
+    <_WorkspaceArtifactRoot>$([MSBuild]::NormalizeDirectory('$(HostArtifactRoot)'))</_WorkspaceArtifactRoot>
+    <_WorkspaceOutputPath Condition="'$(BaseOutputPath)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseOutputPath)'))</_WorkspaceOutputPath>
+    <_WorkspaceIntermediatePath Condition="'$(BaseIntermediateOutputPath)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)'))</_WorkspaceIntermediatePath>
+  </PropertyGroup>
+  <PropertyGroup>
+    <BaseOutputPath Condition="'$(HostArtifactRoot)' != '' and ('$(_WorkspaceOutputPath)' == '' or !$([System.String]::Copy('$(_WorkspaceOutputPath)').StartsWith('$(_WorkspaceArtifactRoot)')))">$(HostArtifactRoot)\bin\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' != '' and ('$(_WorkspaceIntermediatePath)' == '' or !$([System.String]::Copy('$(_WorkspaceIntermediatePath)').StartsWith('$(_WorkspaceArtifactRoot)')))">$(HostArtifactRoot)\obj.net\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' != ''">$(HostOutputRoot)\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostIntermediateRoot)' != ''">$(HostIntermediateRoot)\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <VSTestResultsDirectory Condition="'$(VSTestResultsDirectory)' == ''">$(MSBuildThisFileDirectory)..\Temp\TestResults\$(MSBuildProjectName)</VSTestResultsDirectory>
+    <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildProjectDirectory)\obj\**;$(MSBuildProjectDirectory)\bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

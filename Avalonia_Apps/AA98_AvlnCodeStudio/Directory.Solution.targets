@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' == '' and '$(HostIntermediateRoot)' == '' and '$(UpDir)' == ''">
+    <HostOutputRoot Condition="'$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)..\..\bin\windows</HostOutputRoot>
+    <HostIntermediateRoot Condition="'$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)..\..\obj.net\windows</HostIntermediateRoot>
+    <HostOutputRoot Condition="'$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory)..\..\bin\linux</HostOutputRoot>
+    <HostIntermediateRoot Condition="'$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory)..\..\obj.net\linux</HostIntermediateRoot>
+  </PropertyGroup>
+  <!-- Solution restores start at a metaproject, before the project-level restore hook runs. -->
+  <Target Name="_ConfigureAA98SolutionRestoreIsolation" BeforeTargets="_FilterRestoreGraphProjectInputItems"
+          Condition="'$(CustomAfterDirectoryBuildProps)' == '' and ('$(HostArtifactRoot)' != '' or ('$(HostOutputRoot)' != '' and '$(HostIntermediateRoot)' != ''))">
+    <PropertyGroup>
+      <_GenerateRestoreGraphProjectEntryInputProperties>$(_GenerateRestoreGraphProjectEntryInputProperties);CustomAfterDirectoryBuildProps=$([MSBuild]::Escape('$(MSBuildThisFileDirectory)tools\build\IsolatedArtifacts.props'));HostArtifactRoot=$([MSBuild]::Escape('$(HostArtifactRoot)'));HostOutputRoot=$([MSBuild]::Escape('$(HostOutputRoot)'));HostIntermediateRoot=$([MSBuild]::Escape('$(HostIntermediateRoot)'))</_GenerateRestoreGraphProjectEntryInputProperties>
+    </PropertyGroup>
+  </Target>
+</Project>
