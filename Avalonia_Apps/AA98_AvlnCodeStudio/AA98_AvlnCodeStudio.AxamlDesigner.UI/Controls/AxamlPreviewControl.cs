@@ -358,6 +358,7 @@ public sealed class AxamlPreviewControl : ContentControl
             "RepeatButton" => ApplyTemplatedControlAppearance(new RepeatButton
             {
                 Content = node.Text ?? "RepeatButton",
+                CommandParameter = ParseOptionalLiteralText(node, "CommandParameter"),
                 IsEnabled = false,
             }, node),
             "ToggleButton" => ApplyTemplatedControlAppearance(new ToggleButton
