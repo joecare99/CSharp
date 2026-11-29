@@ -19,11 +19,11 @@ dotnet run --project .\src\IDR.Cli\IDR.Cli.csproj -- decompile `
   --input .\sample.exe `
   --delphi-version 7 `
   --knowledge-base C:\path\to\kb7.bin `
-  --output-directory .\out `
+  --output-directory ..\..\Temp\IDR-out `
   --progress
 ```
 
-After publishing, invoke `.\artifacts\cli-win-x64\IDR.Cli.exe decompile ...` directly; unlike the Avalonia apphost, this is a console executable.
+After publishing, invoke `..\..\bin\publish\IDR.Avalonia\cli-win-x64\IDR.Cli.exe decompile ...` directly; unlike the Avalonia apphost, this is a console executable.
 
 The command emits `analysis.json` (the same schema-versioned report used by `IDR.App analyze`), `classes.pas`, and `disassembly.asm`. Full JSON includes every analyzed item and cross-reference and can be large for real-world images; `--summary-only` keeps report counts and diagnostics while omitting item and disassembly arrays. An existing non-empty output directory is rejected unless `--force` is specified. New artifacts are staged before replacing the output directory.
 
@@ -36,6 +36,6 @@ Exit codes: `0` success, `1` input/analysis/output failure, `2` invalid version/
 ## Publish
 
 ```powershell
-dotnet publish .\src\IDR.Cli\IDR.Cli.csproj --configuration Release --runtime win-x64 --self-contained false --output .\artifacts\cli-win-x64
-dotnet publish .\src\IDR.Cli\IDR.Cli.csproj --configuration Release --runtime win-x86 --self-contained false --output .\artifacts\cli-win-x86
+dotnet publish .\src\IDR.Cli\IDR.Cli.csproj --configuration Release --runtime win-x64 --self-contained false --output ..\..\bin\publish\IDR.Avalonia\cli-win-x64
+dotnet publish .\src\IDR.Cli\IDR.Cli.csproj --configuration Release --runtime win-x86 --self-contained false --output ..\..\bin\publish\IDR.Avalonia\cli-win-x86
 ```
