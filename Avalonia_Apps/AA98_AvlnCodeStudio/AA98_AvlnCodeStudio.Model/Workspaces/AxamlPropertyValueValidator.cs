@@ -139,7 +139,7 @@ public static class AxamlPropertyValueValidator
                     when node.TypeName == "ColorPicker" => "True",
                 "CornerRadius" when node.TypeName == "Border" => "0",
                 "MaxLines" when node.TypeName == "TextBlock" => "0",
-                "LineSpacing" when node.TypeName == "TextBlock" => "0",
+                "LineSpacing" or "LetterSpacing" when node.TypeName == "TextBlock" => "0",
                 "Opacity" => "1",
                 "IsCancel" or "IsDefault" when node.TypeName == "Button" => "False",
                 "AllowSpin" or "ShowButtonSpinner" when node.TypeName == "NumericUpDown" => "True",
@@ -175,7 +175,8 @@ public static class AxamlPropertyValueValidator
         if (propertyName == "Orientation" && node.HasUnsafeOrientationSource
             || propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource
             || propertyName == "MaxLines" && node.HasUnsafeMaxLinesSource
-            || propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource)
+            || propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource
+            || propertyName == "LetterSpacing" && node.HasUnsafeLetterSpacingSource)
         {
             value = string.Empty;
         }
@@ -511,6 +512,14 @@ public static class AxamlPropertyValueValidator
                     : "Enter a finite, non-negative number using a period as the decimal separator.";
         }
 
+        if (controlType == "TextBlock" && propertyName == "LetterSpacing")
+        {
+            return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double letterSpacing)
+                && double.IsFinite(letterSpacing)
+                    ? null
+                    : "Enter a finite number using a period as the decimal separator.";
+        }
+
         if (propertyName == "LineHeight")
         {
             return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double lineHeight)
@@ -646,7 +655,7 @@ public static class AxamlPropertyValueValidator
         }
 
         if (propertyName is "Width" or "Height" or "MinWidth" or "MaxWidth" or "MinHeight" or "MaxHeight" or "MinimumPrefixLength"
-            or "FontSize" or "LineHeight" or "Opacity" or "Spacing" or "StrokeThickness" or "ItemSpacing" or "LineSpacing" or "ItemWidth" or "ItemHeight"
+            or "FontSize" or "LineHeight" or "LetterSpacing" or "Opacity" or "Spacing" or "StrokeThickness" or "ItemSpacing" or "LineSpacing" or "ItemWidth" or "ItemHeight"
             or "HorizontalSpacing" or "VerticalSpacing" or "RowSpacing" or "ColumnSpacing"
             or "Rows" or "Columns" or "FirstColumn" or "MaxLength" or "MaxLines" or "MinLines"
             or "Grid.Row" or "Grid.Column" or "Grid.RowSpan" or "Grid.ColumnSpan"
@@ -663,6 +672,11 @@ public static class AxamlPropertyValueValidator
 
     private static string? GetReadOnlyReason(AxamlPreviewNode node, string propertyName)
     {
+        if (propertyName == "LetterSpacing" && node.HasUnsafeLetterSpacingSource)
+        {
+            return "Qualified or property-element LetterSpacing is ambiguous and read-only.";
+        }
+
         if (propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource)
         {
             return "Qualified or property-element LineSpacing is ambiguous and read-only.";

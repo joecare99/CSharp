@@ -293,6 +293,12 @@ For `TextBlock.LineSpacing`, the inspector and inert preview use Avalonia's
 undo/redo; invalid values fall back to `0` in preview. Bindings, resources,
 qualified or conflicting attributes and property elements are not rewritten;
 ambiguous forms fall back to the default. Styles and source XAML are not executed.
+For `TextBlock.LetterSpacing`, the shared inspector accepts finite signed
+invariant-culture numbers (including negative spacing) with undo/redo; the
+native default is `0`. The inert preview uses valid literals only and falls
+back to the default for invalid, bound, resource or ambiguous sources.
+Bindings, resources, qualified attributes and property elements remain
+read-only and are preserved by unrelated edits.
 The shared Workbench and standalone binding editor accepts its supported simple
 paths and options only; empty binding arguments such as `{Binding Name,, Mode=TwoWay}`
 or a trailing comma are ambiguous and cannot be edited there. Their original
