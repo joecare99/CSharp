@@ -4,6 +4,8 @@
 	<TargetFrameworks>net10.0</TargetFrameworks>
 	<Nullable>enable</Nullable>
 	<Configurations>Debug;Release;DesktopOnly</Configurations>
+    <ShouldUnsetParentConfigurationAndPlatform Condition="'$(ShouldUnsetParentConfigurationAndPlatform)' == '' and ('$(HostArtifactRoot)' != '' or ('$(HostOutputRoot)' != '' and '$(HostIntermediateRoot)' != ''))">false</ShouldUnsetParentConfigurationAndPlatform>
+    <_InjectWorkbenchCoreIsolation Condition="'$(CustomAfterDirectoryBuildProps)' == '' and ('$(HostArtifactRoot)' != '' or ('$(HostOutputRoot)' != '' and '$(HostIntermediateRoot)' != ''))">true</_InjectWorkbenchCoreIsolation>
   </PropertyGroup>
   <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.props" />
   <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.targets" />
@@ -12,6 +14,8 @@
 	<ProjectReference Include="..\AA98_AvlnCodeStudio.Base.Building\AA98_AvlnCodeStudio.Base.Building.csproj" />
 	<ProjectReference Include="..\AA98_AvlnCodeStudio.Base.Testing\AA98_AvlnCodeStudio.Base.Testing.csproj" />
 	<ProjectReference Include="..\AA98_AvlnCodeStudio.Decompilation\AA98_AvlnCodeStudio.Decompilation.csproj" />
-	<ProjectReference Include="..\..\..\CSharpBible\Data\Workbench.Builder\Workbench.Builder.Core\Workbench.Builder.Core.csproj" />
+	<ProjectReference Include="..\..\..\CSharpBible\Data\Workbench.Builder\Workbench.Builder.Core\Workbench.Builder.Core.csproj">
+      <AdditionalProperties Condition="'$(_InjectWorkbenchCoreIsolation)' == 'true'">CustomAfterDirectoryBuildProps=$([MSBuild]::Escape('$(MSBuildThisFileDirectory)..\tools\build\IsolatedArtifacts.props'));HostArtifactRoot=$([MSBuild]::Escape('$(HostArtifactRoot)'));HostOutputRoot=$([MSBuild]::Escape('$(HostOutputRoot)'));HostIntermediateRoot=$([MSBuild]::Escape('$(HostIntermediateRoot)'))</AdditionalProperties>
+    </ProjectReference>
   </ItemGroup>
 </Project>
