@@ -42,7 +42,7 @@ builds.
 Windows, with no NetCoreDbg configured:
 
 ```powershell
-$root = Join-Path (Get-Location) 'artifacts\fleet-debug-next-win-84671c27'
+$root = Join-Path (Get-Location) '..\..\Temp\fleet-debug-next-win-84671c27'
 $env:TEMP = Join-Path $root 'temp'
 $env:TMP = $env:TEMP
 dotnet test AA98_AvlnCodeStudio.Tests\AA98_AvlnCodeStudio.Tests.csproj --framework net10.0 --no-restore "-p:HostArtifactRoot=$root" "-p:DirectoryBuildPropsPath=$((Get-Location).Path)\tools\build\IsolatedArtifacts.props" --filter 'FullyQualifiedName~NetCoreDbgDebugSessionServiceTests|FullyQualifiedName~ProjectWorkflowViewModelTests' --logger 'console;verbosity=normal' --nologo
@@ -54,7 +54,7 @@ NetCoreDbg; the fake-adapter regression passed.
 Linux/WSL, with the installed NetCoreDbg 3.2.0-1:
 
 ```sh
-root="$PWD/artifacts/fleet-debug-next-linux-84671c27"
+root="$PWD/../../Temp/fleet-debug-next-linux-84671c27"
 mkdir -p "$root/temp"
 export TMPDIR="$root/temp" DOTNET_ROOT="$HOME/.dotnet"
 export PATH="$HOME/.dotnet:$HOME/.local/bin:$PATH"
