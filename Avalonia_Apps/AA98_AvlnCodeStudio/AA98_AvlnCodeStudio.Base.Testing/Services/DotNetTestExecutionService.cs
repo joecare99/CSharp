@@ -112,18 +112,6 @@ public sealed class DotNetTestExecutionService : ITestExecutionService
             string standardOutput = await standardOutputTask.ConfigureAwait(false);
             string standardError = await standardErrorTask.ConfigureAwait(false);
             string[] trxFiles = Directory.GetFiles(resultsDirectory, "*.trx", SearchOption.AllDirectories);
-            if (trxFiles.Length == 0)
-            {
-                if (process.ExitCode != 0)
-                {
-                    throw new InvalidOperationException(
-                        $"dotnet test failed with exit code {process.ExitCode}.{Environment.NewLine}"
-                        + standardOutput + Environment.NewLine + standardError);
-                }
-
-                return new TestRunSummary();
-            }
-
             TestRunSummary summary = new();
             foreach (string trxFile in trxFiles)
             {
@@ -135,6 +123,12 @@ public sealed class DotNetTestExecutionService : ITestExecutionService
                 throw new InvalidOperationException(
                     $"dotnet test failed with exit code {process.ExitCode}.{Environment.NewLine}"
                     + standardOutput + Environment.NewLine + standardError);
+            }
+
+            if (request.MatchTargetsExactly && summary.TotalCount == 0)
+            {
+                throw new InvalidOperationException(
+                    "No tests matched the exact test target(s): " + string.Join(", ", request.Targets));
             }
 
             summary.Outcome = summary.FailedCount > 0

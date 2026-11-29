@@ -510,3 +510,21 @@ the existing real passing, failing, skipped and exact-filter runs, the focused
 Windows net10 run passed 3/3. Whitespace verification passed for both changed
 C# files. Existing NU1701, net8/net9 framework support, CS8600, CS8603 and
 CA1416 warnings remain.
+
+### Exact method run with no matching tests
+
+An exact method filter that matches no tests now reports an error instead of
+returning an `Unknown` zero-test summary. This also applies when `dotnet test`
+successfully produces no TRX at all. Non-exact and unfiltered runs retain the
+previous zero-test behavior; nonzero process exit still takes precedence.
+With multiple exact targets, this checks for at least one result overall, not
+that each target matched.
+
+The missing-method regression failed before the change. A Windows net10
+testing-only harness then passed 3/3 integration tests, covering a real MSTest
+project, a non-test project without TRX, and the post-test process failure.
+Whitespace verification passed for the two changed C# files. The full test
+project could not build during this run because an unrelated, concurrently
+modified Markdown test had a CS0106 syntax error. Existing dependency warnings
+included NU1701, target-framework support, CS8600 and CS8603. No Linux or
+physical Workbench UI run was performed.
