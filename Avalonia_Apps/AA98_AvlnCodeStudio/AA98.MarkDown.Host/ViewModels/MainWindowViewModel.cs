@@ -167,7 +167,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
         MarkdownDocumentTab? existing = Documents.FirstOrDefault(tab =>
             tab.FilePath is not null &&
-            string.Equals(Path.GetFullPath(tab.FilePath), path, StringComparison.OrdinalIgnoreCase));
+            string.Equals(Path.GetFullPath(tab.FilePath), path,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
 
         if (existing is not null)
         {

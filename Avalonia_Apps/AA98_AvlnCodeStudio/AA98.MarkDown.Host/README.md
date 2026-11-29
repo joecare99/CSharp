@@ -23,6 +23,11 @@ reloading it. Closing a dirty tab or window asks to save, discard or cancel;
 cancelling leaves the remaining tabs open. These close prompts are not
 external-file conflict checks.
 
+Open-tab matching normalizes full paths and compares case-insensitively on
+Windows and case-sensitively elsewhere. This is a platform convention rather
+than a filesystem identity check: aliases, case-sensitive Windows directories
+and case-insensitive non-Windows filesystems are not resolved.
+
 There is currently no documented or implemented external-change detection,
 comparison, warning or conflict resolution for Save or Save As. In a disposable
 fixture on 2026-11-25, after a dirty buffer's file was changed externally,
