@@ -8,7 +8,7 @@
     <Version>0.1.0-local</Version>
     <Authors>Samples</Authors>
     <Description>Reusable sample controls for Avalonia demos.</Description>
-    <PackageOutputPath>$(SolutionDir).packages</PackageOutputPath>
+    <PackageOutputPath>$(BaseOutputPath)packages\</PackageOutputPath>
     <IncludeSymbols>false</IncludeSymbols>
   </PropertyGroup>
 

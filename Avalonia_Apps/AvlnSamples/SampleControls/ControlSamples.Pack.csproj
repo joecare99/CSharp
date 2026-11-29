@@ -8,12 +8,14 @@
     <Version>0.1.1-local</Version>
     <Authors>Samples</Authors>
     <Description>Reusable sample controls for Avalonia demos.</Description>
-    <PackageOutputPath>$(SolutionDir).packages</PackageOutputPath>
     <IncludeSymbols>false</IncludeSymbols>
     <AssemblyName>ControlSamples</AssemblyName>
     <Configurations>Debug;Release;DesktopOnly</Configurations>
   </PropertyGroup>
   <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.props" />
+  <PropertyGroup>
+    <PackageOutputPath>$(BaseOutputPath)packages\</PackageOutputPath>
+  </PropertyGroup>
   <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.targets" />
   <PropertyGroup Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '9.0.100'))">
     <TargetFrameworks>$(TargetFrameworks);net9.0</TargetFrameworks>
