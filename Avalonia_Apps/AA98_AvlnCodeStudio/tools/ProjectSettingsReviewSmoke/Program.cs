@@ -33,7 +33,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         s_root = Directory.CreateDirectory(Path.Combine(
-            Directory.GetCurrentDirectory(), "artifacts", $"project-settings-review-fixture-{Guid.NewGuid():N}")).FullName;
+            Path.GetTempPath(), $"project-settings-review-fixture-{Guid.NewGuid():N}")).FullName;
         try
         {
             ProcessStartInfo git = new("git") { WorkingDirectory = s_root, UseShellExecute = false };
