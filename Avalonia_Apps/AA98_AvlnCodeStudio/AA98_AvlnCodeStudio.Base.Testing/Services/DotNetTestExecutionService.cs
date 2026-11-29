@@ -130,6 +130,13 @@ public sealed class DotNetTestExecutionService : ITestExecutionService
                 AddTrxResults(summary, trxFile);
             }
 
+            if (process.ExitCode != 0 && summary.FailedCount == 0)
+            {
+                throw new InvalidOperationException(
+                    $"dotnet test failed with exit code {process.ExitCode}.{Environment.NewLine}"
+                    + standardOutput + Environment.NewLine + standardError);
+            }
+
             summary.Outcome = summary.FailedCount > 0
                 ? summary.PassedCount > 0 ? TestRunOutcome.Partial : TestRunOutcome.Failed
                 : summary.TotalCount == 0

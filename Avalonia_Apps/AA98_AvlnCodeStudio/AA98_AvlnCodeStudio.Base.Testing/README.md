@@ -493,3 +493,20 @@ v3 adapter, including a failing selected case. This does not cover every adapter
 version or event ordering. Whitespace format verification passed for both
 changed C# files. Existing build warnings included NU1701, unsupported net8/9
 dependency injection, CS8600, CS8603, CA1416 and MSTEST0044.
+
+### Exact method run and process failure
+
+The `dotnet test` method-run path previously returned a passing TRX summary
+even when the process failed after writing it. A real MSTest fixture reproduces
+this with an exact method filter and an MSBuild target that fails after VSTest.
+When the exit code is nonzero and the TRX has no failed tests, the service now
+reports the process failure and its output instead of claiming success.
+Reported test failures still produce the existing summary; an additional
+infrastructure failure alongside a failed test cannot be distinguished here.
+This does not add Microsoft.Testing.Platform support.
+
+The new fixture failed before the change and passed afterward. Together with
+the existing real passing, failing, skipped and exact-filter runs, the focused
+Windows net10 run passed 3/3. Whitespace verification passed for both changed
+C# files. Existing NU1701, net8/net9 framework support, CS8600, CS8603 and
+CA1416 warnings remain.
