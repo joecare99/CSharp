@@ -300,7 +300,7 @@ back to the default for invalid, bound, resource or ambiguous sources.
 Bindings, resources, qualified attributes and property elements remain
 read-only and are preserved by unrelated edits.
 The palette includes `RepeatButton` for repeated actions. The inspector edits
-literal content and common appearance and layout properties, with validation
+literal content, `CommandParameter`, and common appearance and layout properties, with validation
 and document undo/redo. Literal edits leave bindings, conflicting qualified
 attributes, property elements and child content untouched; the preview is disabled and
 never executes commands. Grid, Canvas and DockPanel placement uses the same
@@ -308,6 +308,9 @@ source-safety checks and undo history as other supported children. Repeat
 timing is not supported. The binding editor can safely edit its `Command`,
 and MVVM generation can create a command for a named `RepeatButton`; ambiguous
 command and command-parameter sources are rejected rather than overwritten.
+The parameter inspector accepts plain literals only; bindings, qualified or
+conflicting attributes, and property elements remain read-only. The disabled
+preview never evaluates parameter bindings or invokes commands.
 The shared Workbench and standalone binding editor accepts its supported simple
 paths and options only; empty binding arguments such as `{Binding Name,, Mode=TwoWay}`
 or a trailing comma are ambiguous and cannot be edited there. Their original
