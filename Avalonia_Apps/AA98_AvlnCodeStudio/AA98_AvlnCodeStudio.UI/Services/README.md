@@ -41,6 +41,12 @@ Completion matches valid Unicode escapes in identifier prefixes (for example
 identifier, including the escape, and places the caret after the inserted name.
 Incomplete or invalid escapes retain Roslyn's normal completion behavior.
 
+Signature help uses Roslyn's unique method or constructor candidate when
+overload resolution fails, for example while a required argument is missing.
+It does not pick an arbitrary candidate when several overloads remain, or
+when the candidate is inaccessible. A resolved call keeps its selected
+signature as before.
+
 The focused net10 tests cover ambiguous ownership, cancellation, unsaved
 cross-file snapshots, framework selection and stale workbench results. They
 passed on Windows and Linux; the isolated restore still reports existing

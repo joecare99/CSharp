@@ -499,15 +499,22 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
             ImplicitObjectCreationExpressionSyntax? implicitCreation =
                 argumentList.Parent as ImplicitObjectCreationExpressionSyntax;
             ConstructorInitializerSyntax? constructorInitializer = argumentList.Parent as ConstructorInitializerSyntax;
-            IMethodSymbol? selectedMethod = invocation is not null
-                ? semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol
+            SymbolInfo symbolInfo = invocation is not null
+                ? semanticModel.GetSymbolInfo(invocation, cancellationToken)
                 : creation is not null
-                    ? semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol
+                    ? semanticModel.GetSymbolInfo(creation, cancellationToken)
                     : implicitCreation is not null
-                        ? semanticModel.GetSymbolInfo(implicitCreation, cancellationToken).Symbol as IMethodSymbol
+                        ? semanticModel.GetSymbolInfo(implicitCreation, cancellationToken)
                         : constructorInitializer is not null
-                            ? semanticModel.GetSymbolInfo(constructorInitializer, cancellationToken).Symbol as IMethodSymbol
-                            : null;
+                            ? semanticModel.GetSymbolInfo(constructorInitializer, cancellationToken)
+                            : default;
+            IMethodSymbol? selectedMethod = symbolInfo.Symbol as IMethodSymbol;
+            if (selectedMethod is null
+                && symbolInfo.CandidateReason == CandidateReason.OverloadResolutionFailure
+                && symbolInfo.CandidateSymbols.Length == 1)
+            {
+                selectedMethod = symbolInfo.CandidateSymbols[0] as IMethodSymbol;
+            }
             if (selectedMethod is null)
             {
                 return null;
