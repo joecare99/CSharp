@@ -6,11 +6,46 @@ Run in an interactive desktop session:
 dotnet run --project tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj
 ```
 
+The focused `--line-comments-only` smoke opens an actual workbench window and
+executes the command bound to Edit → Toggle C# line comments. It checks a
+blank-line no-op, preview promotion, reverse and forward selections, caret-only editing,
+unsaved text, one-step undo/redo and disabling the command for a text file.
+This is programmatic UI coverage, not a physical keyboard or accessibility
+acceptance test. Run on an interactive desktop; use a fresh, separate root
+for each platform and use the physical workspace path rather than a junction
+or symlink (the configuration store rejects reparse points):
+
+```powershell
+$root = Join-Path (Get-Location) ('..\..\Temp\comment-win-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force "$root\temp", "$root\scratch" | Out-Null
+$env:HostArtifactRoot = $root
+$env:CustomAfterDirectoryBuildProps = Join-Path (Get-Location) 'tools\build\IsolatedArtifacts.props'
+$env:TEMP = "$root\temp"; $env:TMP = $env:TEMP; $env:NUGET_SCRATCH = "$root\scratch"
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'; $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+$env:MSBUILDDISABLENODEREUSE = '1'; $env:DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER = '1'
+dotnet build tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj --framework net10.0 -m:2 -nodeReuse:false -p:UseSharedCompilation=false
+if ($LASTEXITCODE -eq 0) { dotnet "$root\bin\WorkbenchArchitectureSmoke\Debug\net10.0\WorkbenchArchitectureSmoke.dll" --line-comments-only }
+```
+
+```bash
+export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"
+export HostArtifactRoot="$PWD/../../Temp/comment-linux-$(date +%s%N)"
+mkdir -p "$HostArtifactRoot/temp" "$HostArtifactRoot/scratch"
+export CustomAfterDirectoryBuildProps="$PWD/tools/build/IsolatedArtifacts.props"
+export TMPDIR="$HostArtifactRoot/temp" NUGET_SCRATCH="$HostArtifactRoot/scratch"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+export MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1
+dotnet build tools/WorkbenchArchitectureSmoke/WorkbenchArchitectureSmoke.csproj --framework net10.0 -m:2 -nodeReuse:false -p:UseSharedCompilation=false &&
+dotnet "$HostArtifactRoot/bin/WorkbenchArchitectureSmoke/Debug/net10.0/WorkbenchArchitectureSmoke.dll" --line-comments-only
+```
+
+After processes have exited, remove only the fresh root created for that run.
+
 For the isolated real `--test-method-only` smoke, run from the physical
 workspace path in an interactive Windows desktop:
 
 ```powershell
-$root = Join-Path (Get-Location) ("artifacts\test-method-win-" + [guid]::NewGuid().ToString("N"))
+$root = Join-Path (Get-Location) ("..\..\Temp\test-method-win-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force (Join-Path $root 'temp') | Out-Null
 $env:HostArtifactRoot = $root
 $env:CustomAfterDirectoryBuildProps = Join-Path (Get-Location) 'tools\build\IsolatedArtifacts.props'
@@ -25,7 +60,7 @@ In WSLg, from the physical workspace path:
 
 ```bash
 export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"
-export HostArtifactRoot="$PWD/artifacts/test-method-linux-$(date +%s%N)"
+export HostArtifactRoot="$PWD/../../Temp/test-method-linux-$(date +%s%N)"
 mkdir -p "$HostArtifactRoot/temp"
 export CustomAfterDirectoryBuildProps="$PWD/tools/build/IsolatedArtifacts.props"
 export TMPDIR="$HostArtifactRoot/temp" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1
@@ -66,14 +101,14 @@ whitespace issues outside the changed fixture and test-method sections.
 For the focused standalone binding smoke, run from a physical workspace path:
 
 ```powershell
-$root = Join-Path (Get-Location).Path ("artifacts\standalone-binding-win-" + [guid]::NewGuid().ToString("N"))
+$root = Join-Path (Get-Location).Path ("..\..\Temp\standalone-binding-win-" + [guid]::NewGuid().ToString("N"))
 .\tools\build\dotnet-isolated.ps1 run --project tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj --framework net10.0 "-p:HostArtifactRoot=$root" -- --standalone-binding-only
 ```
 
 In WSL/Linux, ensure `dotnet` and `DOTNET_ROOT` refer to the Linux SDK, then:
 
 ```bash
-root="$PWD/artifacts/standalone-binding-linux-$(date +%s%N)"
+root="$PWD/../../Temp/standalone-binding-linux-$(date +%s%N)"
 bash tools/build/dotnet-isolated.sh run --project tools/WorkbenchArchitectureSmoke/WorkbenchArchitectureSmoke.csproj --framework net10.0 "-p:HostArtifactRoot=$root" -- --standalone-binding-only
 ```
 
@@ -92,7 +127,7 @@ For the focused image-editor smoke, use a physical workspace path and an
 interactive Windows desktop:
 
 ```powershell
-$root = Join-Path (Get-Location).Path ("artifacts\image-smoke-win-" + [guid]::NewGuid().ToString("N"))
+$root = Join-Path (Get-Location).Path ("..\..\Temp\image-smoke-win-" + [guid]::NewGuid().ToString("N"))
 .\tools\build\dotnet-isolated.ps1 run --project tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj --framework net10.0 "-p:HostArtifactRoot=$root" -- --image-only
 ```
 
@@ -200,7 +235,7 @@ In WSLg with SDK 10.0.404, from the physical checkout:
 
 ```bash
 export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"
-root="$PWD/artifacts/fleet-package-graph-linux-84671c27"
+root="$PWD/../../Temp/fleet-package-graph-linux-84671c27"
 export NUGET_PACKAGES="$root/packages"
 p="$PWD/tools/build/IsolatedArtifacts.props"
 dotnet restore tools/WorkbenchArchitectureSmoke/WorkbenchArchitectureSmoke.csproj "-p:HostArtifactRoot=$root" "-p:CustomAfterDirectoryBuildProps=$p" --verbosity minimal
@@ -225,7 +260,7 @@ disposable test projects inheriting AA98 central versions; it does not change
 the restored application/test project graph:
 
 ```powershell
-$root = Join-Path (Get-Location) 'artifacts\pgw'
+$root = Join-Path (Get-Location) '..\..\Temp\pgw'
 $env:NUGET_PACKAGES = Join-Path $root 'p'
 $fixture = Join-Path $root 't'
 New-Item -ItemType Directory -Force $fixture | Out-Null
@@ -245,9 +280,9 @@ restored Linux graph (the Windows Debug cases were not repeated here):
 
 ```bash
 export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"
-root="$PWD/artifacts/pgl"
+root="$PWD/../../Temp/pgl"
 mkdir -p "$root/t"
-export NUGET_PACKAGES="$PWD/artifacts/fleet-package-graph-linux-84671c27/packages" TMPDIR="$root/t"
+export NUGET_PACKAGES="$PWD/../../Temp/fleet-package-graph-linux-84671c27/packages" TMPDIR="$root/t"
 printf '%s\n' '<Project><PropertyGroup><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup></Project>' > "$root/t/Directory.Packages.props"
 p="$PWD/tools/build/IsolatedArtifacts.props"
 proj="AA98_AvlnCodeStudio.Tests/AA98_AvlnCodeStudio.Tests.csproj"
@@ -353,7 +388,7 @@ For example, from a physical (non-junction) working directory on Windows:
 
 ```powershell
 $env:AA05_SOLUTION = (Resolve-Path '..\AA05_CommandParCalc\AA05_CommandParCalc.slnx').Path
-$root = Join-Path (Get-Location) 'artifacts\resource-explorer-smoke-win'
+$root = Join-Path (Get-Location) '..\..\Temp\resource-explorer-smoke-win'
 .\tools\build\dotnet-isolated.ps1 run --project tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj --framework net10.0 "-p:HostArtifactRoot=$root" -- --resource-explorer-only
 ```
 
@@ -405,14 +440,14 @@ the same sample and separate per-run artifact roots. From the repository root:
 
 ```powershell
 $env:AA98_CALCULATOR_SAMPLE_ROOT = 'C:\path\to\AA05_CommandParCalc'
-$root = Join-Path (Get-Location).Path ("artifacts\aa05-windows-" + [guid]::NewGuid().ToString("N"))
+$root = Join-Path (Get-Location).Path ("..\..\Temp\aa05-windows-" + [guid]::NewGuid().ToString("N"))
 $filter = 'FullyQualifiedName~AxamlPreviewResourcesTests|FullyQualifiedName~StandaloneHost_ResolvesReportedCalculatorSample|FullyQualifiedName~Workbench_OpensReportedCalculatorUsingItsProjectContext'
 .\tools\build\dotnet-isolated.ps1 test .\AA98_AvlnCodeStudio.Tests\AA98_AvlnCodeStudio.Tests.csproj --framework net10.0 --filter $filter "-p:HostArtifactRoot=$root"
 ```
 
 ```bash
 export AA98_CALCULATOR_SAMPLE_ROOT=/path/to/AA05_CommandParCalc
-root="$(pwd)/artifacts/aa05-linux-$(date +%s%N)"
+root="$(pwd)/../../Temp/aa05-linux-$(date +%s%N)"
 filter='FullyQualifiedName~AxamlPreviewResourcesTests|FullyQualifiedName~StandaloneHost_ResolvesReportedCalculatorSample|FullyQualifiedName~Workbench_OpensReportedCalculatorUsingItsProjectContext'
 bash tools/build/dotnet-isolated.sh test AA98_AvlnCodeStudio.Tests/AA98_AvlnCodeStudio.Tests.csproj --framework net10.0 --filter "$filter" "-p:HostArtifactRoot=$root"
 ```
@@ -422,7 +457,7 @@ the optional programmatic window smoke on Windows, from a physical workspace
 path (not a junction), with the sample variable set:
 
 ```powershell
-$root = Join-Path (Get-Location).Path ("artifacts\aa05-smoke-windows-" + [guid]::NewGuid().ToString("N"))
+$root = Join-Path (Get-Location).Path ("..\..\Temp\aa05-smoke-windows-" + [guid]::NewGuid().ToString("N"))
 .\tools\build\dotnet-isolated.ps1 run --project tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj "-p:HostArtifactRoot=$root" -- --resources-only
 ```
 

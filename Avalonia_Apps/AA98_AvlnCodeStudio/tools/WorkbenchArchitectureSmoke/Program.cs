@@ -75,6 +75,7 @@ internal static partial class Program
         bool resourcesOnly = args.Contains("--resources-only", StringComparer.Ordinal);
         bool quickInfoOnly = args.Contains("--quick-info-only", StringComparer.Ordinal);
         bool compactOnly = args.Contains("--compact-only", StringComparer.Ordinal);
+        bool lineCommentsOnly = args.Contains("--line-comments-only", StringComparer.Ordinal);
         bool themeOnly = args.Contains("--theme-only", StringComparer.Ordinal);
         bool pointerOnly = args.Contains("--pointer-only", StringComparer.Ordinal);
         bool standaloneBindingOnly = s_standaloneBindingOnly = args.Contains("--standalone-binding-only", StringComparer.Ordinal);
@@ -334,11 +335,16 @@ internal static partial class Program
                 File.WriteAllBytes(Path.Combine(fixture, "Binary.cs"), [0x41, 0x00, 0x42]);
             }
             File.WriteAllBytes(Path.Combine(fixture, "Fixture.bin"), [0x00, 0xff, 0x42]);
+            if (lineCommentsOnly)
+            {
+                File.WriteAllText(Path.Combine(fixture, "Comments.cs"), "  α\r\n\t//β\n \t\r\nlast");
+                File.WriteAllText(Path.Combine(fixture, "Comments.txt"), "plain text");
+            }
 
             return AppBuilder.Configure<SmokeApplication>()
                 .UsePlatformDetect()
-                .AfterSetup(_ => Dispatcher.UIThread.Post(async () => await RunAsync(fixture, resourcesOnly, quickInfoOnly, testMethodOnly, compactOnly, themeOnly, pointerOnly, resourceExplorerOnly, resourceExplorerSemanticOnly, standaloneBindingOnly)))
-                .StartWithClassicDesktopLifetime(resourcesOnly || quickInfoOnly || testMethodOnly || compactOnly || themeOnly || pointerOnly || resourceExplorerOnly || resourceExplorerSemanticOnly || standaloneBindingOnly || s_imageOnly ? [] : args);
+                .AfterSetup(_ => Dispatcher.UIThread.Post(async () => await RunAsync(fixture, resourcesOnly, quickInfoOnly, testMethodOnly, compactOnly, themeOnly, pointerOnly, resourceExplorerOnly, resourceExplorerSemanticOnly, standaloneBindingOnly, lineCommentsOnly)))
+                .StartWithClassicDesktopLifetime(resourcesOnly || quickInfoOnly || testMethodOnly || compactOnly || themeOnly || pointerOnly || resourceExplorerOnly || resourceExplorerSemanticOnly || standaloneBindingOnly || s_imageOnly || lineCommentsOnly ? [] : args);
         }
         finally
         {
@@ -361,14 +367,18 @@ internal static partial class Program
         }
     }
 
-    private static async Task RunAsync(string fixture, bool resourcesOnly, bool quickInfoOnly, bool testMethodOnly, bool compactOnly, bool themeOnly, bool pointerOnly, bool resourceExplorerOnly, bool resourceExplorerSemanticOnly, bool standaloneBindingOnly)
+    private static async Task RunAsync(string fixture, bool resourcesOnly, bool quickInfoOnly, bool testMethodOnly, bool compactOnly, bool themeOnly, bool pointerOnly, bool resourceExplorerOnly, bool resourceExplorerSemanticOnly, bool standaloneBindingOnly, bool lineCommentsOnly)
     {
         IClassicDesktopStyleApplicationLifetime desktop =
             (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
         int exitCode = 0;
         try
         {
-            if (s_imageOnly)
+            if (lineCommentsOnly)
+            {
+                await VerifyLineCommentsAsync(desktop, fixture);
+            }
+            else if (s_imageOnly)
             {
                 await VerifyImageEditorAsync(desktop, fixture);
             }
@@ -409,14 +419,14 @@ internal static partial class Program
                 await VerifyWorkbenchAsync(desktop, fixture);
                 await VerifyStandaloneAsync(desktop, fixture);
             }
-            if (!quickInfoOnly && !testMethodOnly && !compactOnly && !themeOnly && !pointerOnly && !resourceExplorerOnly && !resourceExplorerSemanticOnly && !standaloneBindingOnly && !s_imageOnly)
+            if (!quickInfoOnly && !testMethodOnly && !compactOnly && !themeOnly && !pointerOnly && !resourceExplorerOnly && !resourceExplorerSemanticOnly && !standaloneBindingOnly && !s_imageOnly && !lineCommentsOnly)
             {
                 await VerifyReportedResourcePreviewAsync(desktop);
             }
             EditorDocumentWorkspace workspace = SmokeApplication.Services!.GetRequiredService<EditorDocumentWorkspace>();
             desktop.MainWindow!.Close();
             Check(workspace.Tabs.Count == 0, "Closing the workbench did not dispose its document tabs.");
-            if (!resourcesOnly && !quickInfoOnly && !testMethodOnly && !compactOnly && !themeOnly && !pointerOnly && !resourceExplorerOnly && !resourceExplorerSemanticOnly && !standaloneBindingOnly && !s_imageOnly)
+            if (!resourcesOnly && !quickInfoOnly && !testMethodOnly && !compactOnly && !themeOnly && !pointerOnly && !resourceExplorerOnly && !resourceExplorerSemanticOnly && !standaloneBindingOnly && !s_imageOnly && !lineCommentsOnly)
             {
                 Console.WriteLine("Architecture: navigation, catalog control previews, structure and Grid editing, designer contributions, binary editor, drafts, safe files, standalone review/undo, MCP dispatch and screenshot verified.");
             }
