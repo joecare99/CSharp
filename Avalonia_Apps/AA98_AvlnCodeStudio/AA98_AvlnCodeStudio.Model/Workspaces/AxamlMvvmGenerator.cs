@@ -435,6 +435,20 @@ public sealed class AxamlMvvmGenerator
                     static property => property.Name == "Command" && property.IsCommand)
                 && element.Attribute("Command") is null)
             {
+                if (element.Name.LocalName == "RepeatButton"
+                    && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                            && (attribute.Name.LocalName is "Command" or "CommandParameter"
+                                || attribute.Name.LocalName.EndsWith(".Command", StringComparison.Ordinal)
+                                || attribute.Name.LocalName.EndsWith(".CommandParameter", StringComparison.Ordinal))
+                            && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName.Contains('.')))
+                        || element.Elements().Any(static child =>
+                            child.Name.LocalName.EndsWith(".Command", StringComparison.Ordinal)
+                            || child.Name.LocalName.EndsWith(".CommandParameter", StringComparison.Ordinal))))
+                {
+                    throw new InvalidDataException(
+                        $"Named RepeatButton '{controlName}' has an ambiguous command or command parameter.");
+                }
+
                 string? commandParameter = (string?)element.Attribute("CommandParameter");
                 if (commandParameter is not null
                     && AxamlPropertyValueValidator.Validate(
