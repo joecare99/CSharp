@@ -9,6 +9,40 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class AxamlMvvmGeneratorTests
 {
     [TestMethod]
+    public void Generate_RepeatButtonCommandPreservesLiteralParameter()
+    {
+        const string markup = """
+            <Window xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    x:Class="Sample.MainWindow">
+              <StackPanel><!--keep--><RepeatButton x:Name="NextRepeatButton" CommandParameter="next" /></StackPanel>
+            </Window>
+            """;
+
+        WorkspaceFileChangeRequest[] changes = new AxamlMvvmGenerator().Generate("MainWindow.axaml", markup).ToArray();
+        StringAssert.Contains(changes[0].ProposedContent, "<!--keep-->");
+        StringAssert.Contains(changes[0].ProposedContent, "Command=\"{Binding NextCommand}\"");
+        StringAssert.Contains(changes[0].ProposedContent, "CommandParameter=\"next\"");
+        StringAssert.Contains(changes[1].ProposedContent, "private void Next(string? commandParameter)");
+    }
+
+    [TestMethod]
+    public void Generate_RejectsAmbiguousRepeatButtonCommandSources()
+    {
+        foreach (string content in new[]
+        {
+            "<RepeatButton x:Name='NextRepeatButton' a:Command='Other' />",
+            "<RepeatButton x:Name='NextRepeatButton' a:CommandParameter='Other' />",
+            "<RepeatButton x:Name='NextRepeatButton'><RepeatButton.Command>Other</RepeatButton.Command></RepeatButton>",
+            "<RepeatButton x:Name='NextRepeatButton'><RepeatButton.CommandParameter>Other</RepeatButton.CommandParameter></RepeatButton>",
+        })
+        {
+            string markup = $"<Window xmlns='https://github.com/avaloniaui' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:a='urn:other' x:Class='Sample.MainWindow'>{content}</Window>";
+            Assert.ThrowsExactly<InvalidDataException>(() => new AxamlMvvmGenerator().Generate("MainWindow.axaml", markup));
+        }
+    }
+
+    [TestMethod]
     public void Generate_RejectsNamedControlsUnderNestedDataType()
     {
         const string markup = """

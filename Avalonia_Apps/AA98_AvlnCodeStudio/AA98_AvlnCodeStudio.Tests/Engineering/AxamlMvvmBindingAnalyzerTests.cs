@@ -9,6 +9,17 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class AxamlMvvmBindingAnalyzerTests
 {
     [TestMethod]
+    public void Analyze_RepeatButtonCommandIsAnICommandRequirement()
+    {
+        const string markup = "<RepeatButton xmlns='https://github.com/avaloniaui' Command='{Binding NextCommand}' />";
+        AxamlMvvmMemberRequirement requirement = new AxamlMvvmBindingAnalyzer().Analyze(markup).Single();
+
+        Assert.AreEqual("NextCommand", requirement.Name);
+        Assert.AreEqual("ICommand", requirement.TypeName);
+        Assert.IsTrue(requirement.IsCommand);
+    }
+
+    [TestMethod]
     public void Analyze_RejectsBindingsUnderNestedDataType()
     {
         const string markup = """

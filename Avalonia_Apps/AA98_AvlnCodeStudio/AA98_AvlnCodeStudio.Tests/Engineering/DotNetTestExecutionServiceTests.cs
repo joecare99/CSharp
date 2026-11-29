@@ -134,6 +134,59 @@ public sealed class DotNetTestExecutionServiceTests
     }
 
     [TestMethod]
+    public async Task ExactRun_WithPassingTrxAndFailingPostTestTarget_ReportsProcessFailure()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AA98_ExactRunFailure_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string projectPath = Path.Combine(root, "Sample.Tests.csproj");
+            string markerPath = Path.Combine(root, "executed.txt");
+            await File.WriteAllTextAsync(projectPath,
+                $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
+                    <IsTestProject>true</IsTestProject>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+                    <PackageReference Include="MSTest" Version="4.5.1" />
+                  </ItemGroup>
+                  <Target Name="FailAfterTests" AfterTargets="VSTest">
+                    <Error Text="Post-test target failed." />
+                  </Target>
+                </Project>
+                """);
+            await File.WriteAllTextAsync(Path.Combine(root, "Tests.cs"),
+                $$"""
+                using Microsoft.VisualStudio.TestTools.UnitTesting;
+                namespace Sample;
+                [TestClass]
+                public class Tests
+                {
+                    [TestMethod]
+                    public void Passing() => System.IO.File.WriteAllText({{JsonSerializer.Serialize(markerPath)}}, "executed");
+                }
+                """);
+
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => new DotNetTestExecutionService().RunTestsAsync(new TestRunRequest
+                {
+                    ProjectPath = projectPath,
+                    MatchTargetsExactly = true,
+                    Targets = { "Sample.Tests.Passing" },
+                }));
+            StringAssert.Contains(error.Message, "Post-test target failed.");
+            Assert.AreEqual("executed", await File.ReadAllTextAsync(markerPath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task Discovery_RejectsMissingAdaptersAndHonorsPreCancellation()
     {
         string root = Path.Combine(Path.GetTempPath(), $"AA98_DiscoveryValidation_{Guid.NewGuid():N}");

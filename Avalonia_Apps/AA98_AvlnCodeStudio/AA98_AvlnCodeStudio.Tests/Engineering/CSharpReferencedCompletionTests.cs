@@ -14,6 +14,49 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class CSharpReferencedCompletionTests
 {
     [TestMethod]
+    public async Task Completion_HandlesUnicodeEscapedIdentifierPrefix()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"LanguageUnicodeCompletion_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string projectPath = Path.Combine(root, "Sample.csproj");
+            string sourcePath = Path.Combine(root, "Sample.cs");
+            const string savedSource = "public class Saved { }";
+            await File.WriteAllTextAsync(projectPath,
+                $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net{Environment.Version.Major}.0</TargetFramework></PropertyGroup></Project>");
+            await File.WriteAllTextAsync(sourcePath, savedSource);
+            await RestoreAsync(projectPath);
+            CSharpWorkspace workspace = new CSharpWorkspaceLoader().Load(projectPath);
+            using CSharpSyntaxDiagnosticService service = new();
+            foreach ((string prefix, string suffix, string member, string completed) in new[]
+            {
+                ("\\u0044r", "", "Draft", "Draft"),
+                ("Dr\\u0061", "", "Draft", "Draft"),
+                ("\\U00000044r", "", "Draft", "Draft"),
+                ("\\u0044r", "aft", "Draft", "Draft"),
+                ("@\\u0063l", "", "@class", "@class"),
+            })
+            {
+                string draft = $"public class Sample {{ int Draft; int @class; void M() {{ this.{prefix}{suffix}; }} }}";
+                int position = draft.IndexOf($"this.{prefix}", StringComparison.Ordinal) + "this.".Length + prefix.Length;
+                var items = await service.GetCompletionItemsAsync(draft, sourcePath, position, workspace);
+                Assert.IsTrue(items.Any(item => item.DisplayText == member),
+                    $"Completion candidates for {prefix}: {string.Join(", ", items.Select(item => item.DisplayText))}");
+                CSharpCompletionEdit edit = await service.GetCompletionEditAsync(items.First(item => item.DisplayText == member));
+                string result = draft.Remove(edit.Start, edit.Length).Insert(edit.Start, edit.NewText);
+                StringAssert.Contains(result, $"this.{completed};");
+                Assert.AreEqual(result.IndexOf($"this.{completed}", StringComparison.Ordinal) + "this.".Length + completed.Length, edit.CaretOffset);
+            }
+            Assert.AreEqual(savedSource, await File.ReadAllTextAsync(sourcePath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task CompletionAndQuickInfo_FollowChangesToReferencedOpenBuffer()
     {
         string fixtureRoot = Path.Combine(AppContext.BaseDirectory, "Fixtures", "LanguageReferenceOverlay");

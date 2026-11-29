@@ -266,6 +266,38 @@ public sealed class AxamlDesignerSessionTests
     }
 
     [TestMethod]
+    public void RepeatButton_CommandBindingSupportsUndoAndRedo()
+    {
+        const string original = "<av:RepeatButton xmlns:av='https://github.com/avaloniaui' Content='Next'><!--keep--></av:RepeatButton>";
+        AxamlDesignerSession session = new();
+        session.Load(original);
+        session.SelectNode(session.Root);
+
+        Assert.IsTrue(session.ApplyBinding("Command", "NextCommand"));
+        string updated = session.Markup;
+        StringAssert.Contains(updated, "Command=\"{Binding NextCommand}\"");
+        StringAssert.Contains(updated, "<!--keep-->");
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(original, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.AreEqual(updated, session.Markup);
+    }
+
+    [TestMethod]
+    public void RepeatButton_CommandBindingRejectsAmbiguousAndStaleSources()
+    {
+        AxamlPreviewService service = new();
+        const string original = "<RepeatButton xmlns:a='urn:other' a:Command='Other' />";
+        AxamlPreviewNode node = service.Parse(original);
+        Assert.ThrowsExactly<InvalidOperationException>(() => service.UpdateBinding(original, node, "Command", "NextCommand"));
+
+        const string binding = "<RepeatButton Command='{Binding OldCommand}' />";
+        node = service.Parse(binding);
+        Assert.ThrowsExactly<InvalidDataException>(() =>
+            service.UpdateBinding(binding.Replace("OldCommand", "OtherCommand", StringComparison.Ordinal), node, "Command", "NextCommand"));
+    }
+
+    [TestMethod]
     public void UpdateBinding_RejectsAmbiguousAndStaleSources()
     {
         AxamlPreviewService service = new();
