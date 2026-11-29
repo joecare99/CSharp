@@ -99,6 +99,103 @@ public class MarkdownHostMainWindowViewModelTests
         }
     }
 
+    [TestMethod]
+    public void OpenDocument_ReopeningSamePathPreservesDirtyTab()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"md-host-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string path = Path.Combine(tempRoot, "note.md");
+            File.WriteAllText(path, "original");
+            MainWindowViewModel viewModel = new();
+            viewModel.OpenDocument(path);
+            var tab = viewModel.SelectedDocument;
+            Assert.IsNotNull(tab);
+            tab.Text = "unsaved";
+
+            viewModel.OpenDocument(Path.Combine(tempRoot, ".", "note.md"));
+
+            Assert.AreSame(tab, viewModel.SelectedDocument);
+            Assert.AreEqual("unsaved", tab.Text);
+            Assert.AreEqual("original", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, true);
+        }
+    }
+
+    [TestMethod]
+    public void OpenDocument_DistinctCaseSensitivePathsOpenSeparateTabs()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("This test requires a case-sensitive non-Windows filesystem.");
+        }
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"md-host-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string lowerPath = Path.Combine(tempRoot, "note.md");
+            string upperPath = Path.Combine(tempRoot, "NOTE.md");
+            File.WriteAllText(lowerPath, "lower");
+            File.WriteAllText(upperPath, "upper");
+            if (File.ReadAllText(lowerPath) != "lower")
+            {
+                Assert.Inconclusive("The temporary filesystem is not case-sensitive.");
+            }
+
+            MainWindowViewModel viewModel = new();
+            viewModel.OpenDocument(lowerPath);
+            var first = viewModel.SelectedDocument;
+            Assert.IsNotNull(first);
+            first.Text = "unsaved";
+            viewModel.OpenDocument(upperPath);
+
+            Assert.AreNotSame(first, viewModel.SelectedDocument);
+            Assert.AreEqual("upper", viewModel.SelectedDocument?.Text);
+            Assert.AreEqual("unsaved", first.Text);
+            Assert.AreEqual("lower", File.ReadAllText(lowerPath));
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, true);
+        }
+    }
+
+    [TestMethod]
+    public void OpenDocument_WindowsCaseVariantReusesTab()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("This test verifies the usual Windows path comparison.");
+        }
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"md-host-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string path = Path.Combine(tempRoot, "note.md");
+            File.WriteAllText(path, "original");
+            MainWindowViewModel viewModel = new();
+            viewModel.OpenDocument(path);
+            var tab = viewModel.SelectedDocument;
+            Assert.IsNotNull(tab);
+            tab.Text = "unsaved";
+
+            viewModel.OpenDocument(Path.Combine(tempRoot, "NOTE.md"));
+
+            Assert.AreSame(tab, viewModel.SelectedDocument);
+            Assert.AreEqual("unsaved", tab.Text);
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, true);
+        }
+    }
+
     /// <summary>
     /// Verifies that editing marks the active tab as dirty and appends the tab marker.
     /// </summary>

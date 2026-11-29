@@ -13,6 +13,27 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class AxamlDesignerSessionTests
 {
     [TestMethod]
+    public void RepeatButton_CommandParameterInsertionAndRemovalPreserveHistory()
+    {
+        const string original = "<av:RepeatButton xmlns:av='https://github.com/avaloniaui' Command='{Binding NextCommand}'><!--keep--></av:RepeatButton>";
+        AxamlDesignerSession session = new();
+        session.Load(original);
+        session.SelectNode(session.Root);
+        session.SelectProperty("CommandParameter");
+        Assert.IsTrue(session.ApplySelectedValue("A & B"));
+        string inserted = original.Replace("><!--keep-->", " CommandParameter=\"A &amp; B\"><!--keep-->", StringComparison.Ordinal);
+        Assert.AreEqual(inserted, session.Markup);
+        Assert.IsTrue(session.ApplySelectedValue(string.Empty));
+        Assert.AreEqual(original.Replace("><!--keep-->", " ><!--keep-->", StringComparison.Ordinal), session.Markup);
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(inserted, session.Markup);
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(original, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.AreEqual(inserted, session.Markup);
+    }
+
+    [TestMethod]
     public void TextBoxWrapping_Aa05StyleLiteralPreservesSourceAndHistory()
     {
         const string markup = "<TextBox Grid.Row='1' Text='{Binding Memory}' TextAlignment='Right' TextWrapping='Wrap' />";

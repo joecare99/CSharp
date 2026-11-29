@@ -773,18 +773,34 @@ public sealed class AxamlPreviewResourcesTests
     public void RepeatButtonPreview_IsInertAndDisplaysLiteralContent()
     {
         AxamlPreviewNode root = new AxamlPreviewService().Parse(
-            "<StackPanel><RepeatButton Content='More' Width='42' Command='{Binding Execute}' /></StackPanel>");
+            "<StackPanel><RepeatButton Content='More' Width='42' Command='{Binding Execute}' CommandParameter='next' /></StackPanel>");
         AxamlPreviewControl preview = new() { PreviewNode = root };
         RepeatButton button = preview.GetLogicalDescendants().OfType<RepeatButton>().Single();
         Assert.AreEqual("More", button.Content);
         Assert.AreEqual(42d, button.Width);
         Assert.IsFalse(button.IsEnabled);
         Assert.IsNull(button.Command);
+        Assert.AreEqual("next", button.CommandParameter);
         root = new AxamlPreviewService().Parse("<RepeatButton Width='-1' Height='Infinity' />");
         preview = new AxamlPreviewControl { PreviewNode = root };
         button = preview.GetLogicalDescendants().OfType<RepeatButton>().Single();
         Assert.IsTrue(double.IsNaN(button.Width));
         Assert.IsTrue(double.IsNaN(button.Height));
+
+        foreach (string source in new[]
+        {
+            "<RepeatButton CommandParameter='{Binding Parameter}' />",
+            "<RepeatButton CommandParameter='{StaticResource Parameter}' />",
+            "<RepeatButton xmlns:e='urn:other' CommandParameter='safe' e:CommandParameter='other' />",
+            "<RepeatButton CommandParameter='safe'><RepeatButton.CommandParameter>other</RepeatButton.CommandParameter></RepeatButton>",
+        })
+        {
+            preview = new AxamlPreviewControl { PreviewNode = new AxamlPreviewService().Parse(source) };
+            button = preview.GetLogicalDescendants().OfType<RepeatButton>().Single();
+            Assert.IsNull(button.CommandParameter);
+            Assert.IsNull(button.Command);
+            Assert.IsFalse(button.IsEnabled);
+        }
     }
 
     [TestMethod]

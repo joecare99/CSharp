@@ -916,6 +916,7 @@ public sealed class AxamlDesignerViewModelTests
         (string Markup, string InitialValue)[] cases =
         [
             ("<Button xmlns='https://github.com/avaloniaui' Command='{Binding SaveCommand}' CommandParameter='DocumentId' />", "DocumentId"),
+            ("<RepeatButton xmlns='https://github.com/avaloniaui' Command='{Binding NextCommand}' CommandParameter='Next' />", "Next"),
             ("<CheckBox xmlns='https://github.com/avaloniaui' Command='{Binding SaveCommand}' CommandParameter='RememberMe' />", "RememberMe"),
             ("<Menu xmlns='https://github.com/avaloniaui'><MenuItem Command='{Binding OpenCommand}' CommandParameter='ProjectPath' /></Menu>", "ProjectPath"),
             ("<RadioButton xmlns='https://github.com/avaloniaui' Command='{Binding SelectCommand}' CommandParameter='Personal' />", "Personal"),

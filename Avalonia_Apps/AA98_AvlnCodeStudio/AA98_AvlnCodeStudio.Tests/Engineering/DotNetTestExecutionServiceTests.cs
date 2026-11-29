@@ -112,6 +112,24 @@ public sealed class DotNetTestExecutionServiceTests
             });
             Assert.AreEqual(1, exactResults.TotalCount);
             Assert.AreEqual(1, exactResults.PassedCount);
+            InvalidOperationException missingTarget = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => service.RunTestsAsync(new TestRunRequest
+                {
+                    ProjectPath = projectPath,
+                    Configuration = "Release",
+                    MatchTargetsExactly = true,
+                    Targets = { "TemporaryTests.RunnerTests.MissingTest" },
+                }));
+            StringAssert.Contains(missingTarget.Message, "No tests matched");
+
+            TestRunSummary missingSubstring = await service.RunTestsAsync(new TestRunRequest
+            {
+                ProjectPath = projectPath,
+                Configuration = "Release",
+                Targets = { "TemporaryTests.RunnerTests.MissingTest" },
+            });
+            Assert.AreEqual(0, missingSubstring.TotalCount);
+            Assert.AreEqual(TestRunOutcome.Unknown, missingSubstring.Outcome);
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.RunTestsAsync(new TestRunRequest
             {
                 ProjectPath = projectPath,
@@ -131,6 +149,37 @@ public sealed class DotNetTestExecutionServiceTests
         DotNetTestExecutionService service = new();
         await Assert.ThrowsExactlyAsync<FileNotFoundException>(() =>
             service.RunTestsAsync(new TestRunRequest { ProjectPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".csproj") }));
+    }
+
+    [TestMethod]
+    public async Task ExactRun_WithoutTrx_ReportsNoMatchingTests()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AA98_NoTestProject_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string projectPath = Path.Combine(root, "Sample.csproj");
+            await File.WriteAllTextAsync(projectPath,
+                $"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net{Environment.Version.Major}.0</TargetFramework></PropertyGroup></Project>""");
+            DotNetTestExecutionService service = new();
+            TestRunSummary unfiltered = await service.RunTestsAsync(new TestRunRequest { ProjectPath = projectPath });
+            Assert.AreEqual(TestRunOutcome.Unknown, unfiltered.Outcome);
+            Assert.AreEqual(0, unfiltered.TotalCount);
+
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => service.RunTestsAsync(new TestRunRequest
+                {
+                    ProjectPath = projectPath,
+                    MatchTargetsExactly = true,
+                    Targets = { "Sample.Missing" },
+                }));
+            StringAssert.Contains(error.Message, "No tests matched");
+            StringAssert.Contains(error.Message, "Sample.Missing");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [TestMethod]

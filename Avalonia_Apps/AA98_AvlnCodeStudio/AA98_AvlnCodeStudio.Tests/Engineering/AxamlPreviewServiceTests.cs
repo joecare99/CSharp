@@ -1107,6 +1107,32 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void RepeatButton_CommandParameterRejectsUnsafeSourcesAndStaleEdits()
+    {
+        AxamlPreviewService service = new();
+        foreach (string source in new[]
+        {
+            "<RepeatButton CommandParameter='{Binding Parameter}' />",
+            "<RepeatButton CommandParameter='{StaticResource Parameter}' />",
+            "<RepeatButton xmlns:e='urn:other' e:CommandParameter='other' />",
+            "<RepeatButton xmlns:e='urn:other' CommandParameter='safe' e:CommandParameter='other' />",
+            "<RepeatButton CommandParameter='safe'><RepeatButton.CommandParameter>other</RepeatButton.CommandParameter></RepeatButton>",
+        })
+        {
+            AxamlPreviewNode node = service.Parse(source);
+            Assert.IsFalse(service.CanEditProperty(node, "CommandParameter"), source);
+            Assert.ThrowsExactly<InvalidOperationException>(() => service.UpdateAttribute(source, node, "CommandParameter", "changed"));
+        }
+
+        const string original = "<RepeatButton CommandParameter='safe'></RepeatButton>";
+        AxamlPreviewNode selected = service.Parse(original);
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate("RepeatButton", "CommandParameter", "{Binding Other}"));
+        Assert.ThrowsExactly<InvalidDataException>(() => service.UpdateAttribute(
+            "<RepeatButton CommandParameter='safe'><RepeatButton.CommandParameter>other</RepeatButton.CommandParameter></RepeatButton>",
+            selected, "CommandParameter", "changed"));
+    }
+
+    [TestMethod]
     public void ToggleButton_ValidatesLiteralStateAndKeepsBindingsReadOnly()
     {
         AxamlPreviewService service = new();
