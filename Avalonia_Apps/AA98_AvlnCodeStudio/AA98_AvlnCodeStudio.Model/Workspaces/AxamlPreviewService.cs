@@ -99,6 +99,8 @@ public sealed class AxamlPreviewService
         return node.IsSupported
             && GetEditableProperties(node).Contains(propertyName, StringComparer.Ordinal)
             && node.SourceStartOffset >= 0
+            && !node.AmbiguousRepeatButtonProperties.Contains(propertyName, StringComparer.Ordinal)
+            && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
             && !(propertyName == "TextAlignment" && node.HasUnsafeTextAlignmentSource)
@@ -258,17 +260,7 @@ public sealed class AxamlPreviewService
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(axaml);
         ArgumentNullException.ThrowIfNull(value);
-        if (!CanEditProperty(node, propertyName)
-            && !(allowExistingBinding
-                && node.IsSupported
-                && node.SourceStartOffset >= 0
-                && AxamlControlCatalog.TryGet(node.TypeName, out AxamlControlCapability capability)
-                && capability.BindableProperties.Any(property => property.Name == propertyName)
-                && !node.PropertyElementNames.Contains($"{node.TypeName}.{propertyName}", StringComparer.Ordinal))
-            && !(allowQualifiedAttachedProperty
-                && propertyName is "Grid.Row" or "Grid.Column" or "Canvas.Left" or "Canvas.Top" or "Canvas.Right" or "Canvas.Bottom" or "DockPanel.Dock"
-                && node.IsSupported
-                && node.SourceStartOffset >= 0))
+        if (!CanUpdateProperty(node, propertyName, allowExistingBinding, allowQualifiedAttachedProperty))
         {
             throw new InvalidOperationException($"The '{propertyName}' property on '{node.TypeName}' cannot be edited.");
         }
@@ -286,7 +278,8 @@ public sealed class AxamlPreviewService
             throw new InvalidDataException("The AXAML source changed; select the preview element again.");
         }
 
-        if (propertyName == "TextAlignment" && node.TypeName is "TextBox" or "TextBlock"
+        if (node.TypeName == "RepeatButton"
+            || propertyName == "TextAlignment" && node.TypeName is "TextBox" or "TextBlock"
             || propertyName is "TextTrimming" or "MaxLines" or "LineSpacing" or "LetterSpacing" && node.TypeName == "TextBlock")
         {
             AxamlPreviewNode current = Parse(axaml);
@@ -295,7 +288,9 @@ public sealed class AxamlPreviewService
                     ? candidate
                     : candidate.Children.Select(FindNode).FirstOrDefault(static child => child is not null);
             AxamlPreviewNode? currentNode = FindNode(current);
-            if (currentNode is null || currentNode.TypeName != node.TypeName || !CanEditProperty(currentNode, propertyName))
+            if (currentNode is null
+                || currentNode.TypeName != node.TypeName
+                || !CanUpdateProperty(currentNode, propertyName, allowExistingBinding, allowQualifiedAttachedProperty))
             {
                 throw new InvalidDataException("The AXAML source changed; select the preview element again.");
             }
@@ -373,6 +368,23 @@ public sealed class AxamlPreviewService
             axaml.AsSpan(0, insertionOffset),
             $"{separator}{insertedAttributeName ?? propertyName}=\"{escapedValue}\"",
             axaml.AsSpan(insertionOffset));
+    }
+
+    private bool CanUpdateProperty(
+        AxamlPreviewNode node,
+        string propertyName,
+        bool allowExistingBinding,
+        bool allowQualifiedAttachedProperty)
+    {
+        return CanEditProperty(node, propertyName)
+            || node.IsSupported
+                && node.SourceStartOffset >= 0
+                && !node.PropertyElementNames.Contains($"{node.TypeName}.{propertyName}", StringComparer.Ordinal)
+                && (allowExistingBinding
+                    && AxamlControlCatalog.TryGet(node.TypeName, out AxamlControlCapability capability)
+                    && capability.BindableProperties.Any(property => property.Name == propertyName)
+                    || allowQualifiedAttachedProperty
+                    && propertyName is "Grid.Row" or "Grid.Column" or "Canvas.Left" or "Canvas.Top" or "Canvas.Right" or "Canvas.Bottom" or "DockPanel.Dock");
     }
 
     public string InsertChildControl(
@@ -1284,6 +1296,11 @@ public sealed class AxamlPreviewService
             throw new InvalidOperationException($"The '{propertyName}' value is invalid: {validationError}");
         }
 
+        if (child.TypeName == "RepeatButton")
+        {
+            ValidateSourceTag(axaml, child);
+        }
+
         AxamlPreviewNode root = Parse(axaml);
         AxamlPreviewNode currentChild = FindNodeAtSourceOffset(root, child.SourceStartOffset)
             ?? throw new InvalidDataException("The selected Grid child no longer exists in the AXAML source.");
@@ -1436,6 +1453,11 @@ public sealed class AxamlPreviewService
             throw new InvalidOperationException($"The 'DockPanel.Dock' value is invalid: {validationError}");
         }
 
+        if (child.TypeName == "RepeatButton")
+        {
+            ValidateSourceTag(axaml, child);
+        }
+
         AxamlPreviewNode root = Parse(axaml);
         AxamlPreviewNode currentChild = FindNodeAtSourceOffset(root, child.SourceStartOffset)
             ?? throw new InvalidDataException("The selected DockPanel child no longer exists in the AXAML source.");
@@ -1461,6 +1483,13 @@ public sealed class AxamlPreviewService
             || sourceChild.Name.Namespace != sourceParent.Name.Namespace)
         {
             throw new InvalidOperationException("DockPanel placement can only be edited for a supported direct child.");
+        }
+
+        if (child.TypeName == "RepeatButton"
+            && sourceChild.Elements().Any(static element =>
+                element.Name.LocalName is "DockPanel.Dock" or "RepeatButton.DockPanel.Dock"))
+        {
+            throw new InvalidOperationException("DockPanel placement can only be edited for a direct child with a literal value.");
         }
 
         XAttribute[] placementAttributes = sourceChild.Attributes()
@@ -1845,6 +1874,7 @@ public sealed class AxamlPreviewService
             IsSupported = node.IsSupported,
             SourceStartOffset = -1,
             HasUnsafeBindingScope = true,
+            AmbiguousRepeatButtonProperties = node.AmbiguousRepeatButtonProperties,
             HasTextPropertyElement = node.HasTextPropertyElement,
             HasUnsafeTextWrappingSource = node.HasUnsafeTextWrappingSource,
             HasUnsafeTextTrimmingSource = node.HasUnsafeTextTrimmingSource,
@@ -1859,6 +1889,7 @@ public sealed class AxamlPreviewService
             CanAddGridChild = false,
             PropertyElementNames = node.PropertyElementNames,
             Properties = node.Properties,
+            PreviewProperties = node.PreviewProperties,
             PreviewZIndex = node.PreviewZIndex,
             Children = node.Children.Select(DisableSourceEdits).ToArray(),
             RowDefinitions = node.RowDefinitions,
@@ -2251,6 +2282,18 @@ public sealed class AxamlPreviewService
 
         Dictionary<string, string> previewProperties = resources.GetPreviewProperties(element, properties,
             out AxamlPreviewLinearGradient? buttonBackgroundGradient);
+        string[] ambiguousRepeatButtonProperties = typeName == "RepeatButton" && capability is not null
+            ? capability.EditableProperties.Where(property =>
+                element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == property || attribute.Name.LocalName.EndsWith("." + property, StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != property))
+                || element.Elements().Any(child => child.Name.LocalName.EndsWith("." + property, StringComparison.Ordinal)))
+                .ToArray()
+            : [];
+        foreach (string property in ambiguousRepeatButtonProperties)
+        {
+            previewProperties.Remove(property);
+        }
         bool unsafeTextWrapping = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextWrapping" || attribute.Name.LocalName.EndsWith(".TextWrapping", StringComparison.Ordinal))
@@ -2315,7 +2358,11 @@ public sealed class AxamlPreviewService
             previewProperties.Remove("Orientation");
         }
         string? text = GetDisplayText(typeName, properties, element);
-        if (GetEditablePropertyName(typeName) is string displayProperty
+        if (typeName == "RepeatButton" && (ambiguousRepeatButtonProperties.Contains("Content", StringComparer.Ordinal) || element.HasElements))
+        {
+            text = null;
+        }
+        else if (GetEditablePropertyName(typeName) is string displayProperty
             && properties.TryGetValue(displayProperty, out string? sourceText)
             && resources.TryResolve(element, sourceText, out string? resolvedText))
         {
@@ -2344,6 +2391,7 @@ public sealed class AxamlPreviewService
                         && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != property.Name))
                     || element.Elements().Any(child => child.Name.LocalName.EndsWith("." + property.Name, StringComparison.Ordinal)))
                     .Select(static property => property.Name).ToArray(),
+            AmbiguousRepeatButtonProperties = ambiguousRepeatButtonProperties,
             HasTextPropertyElement = hasTextPropertyElement,
             HasUnsafeTextWrappingSource = unsafeTextWrapping,
             HasUnsafeTextTrimmingSource = unsafeTextTrimming,
@@ -2401,7 +2449,7 @@ public sealed class AxamlPreviewService
         return typeName switch
         {
             "TextBlock" or "TextBox" => "Text",
-            "Button" or "CheckBox" or "RadioButton" or "Label" or "ToggleButton" or "ToggleSwitch" => "Content",
+            "Button" or "CheckBox" or "RadioButton" or "RepeatButton" or "Label" or "ToggleButton" or "ToggleSwitch" => "Content",
             "MenuItem" or "TabItem" or "TreeViewItem" => "Header",
             _ => null,
         };
@@ -3379,7 +3427,7 @@ public sealed class AxamlPreviewService
         string? textProperty = typeName switch
         {
             "TextBlock" or "TextBox" => "Text",
-            "Button" or "CheckBox" or "RadioButton" or "Label" or "ToggleButton" or "ToggleSwitch" => "Content",
+            "Button" or "CheckBox" or "RadioButton" or "RepeatButton" or "Label" or "ToggleButton" or "ToggleSwitch" => "Content",
             "ComboBoxItem" or "ListBoxItem" => "Content",
             "Expander" or "GroupBox" or "MenuItem" or "TabItem" or "TreeViewItem" => "Header",
             _ => null,

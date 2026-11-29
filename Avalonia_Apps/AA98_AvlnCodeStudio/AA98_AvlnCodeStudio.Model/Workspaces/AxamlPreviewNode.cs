@@ -35,6 +35,8 @@ public sealed class AxamlPreviewNode
 
     public IReadOnlyList<string> AmbiguousBindingProperties { get; init; } = [];
 
+    public IReadOnlyList<string> AmbiguousRepeatButtonProperties { get; init; } = [];
+
     public bool HasTextPropertyElement { get; init; }
 
     public bool HasUnsafeTextWrappingSource { get; init; }
