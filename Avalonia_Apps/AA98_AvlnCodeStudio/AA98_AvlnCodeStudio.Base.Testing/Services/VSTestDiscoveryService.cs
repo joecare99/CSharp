@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +14,7 @@ using Microsoft.VisualStudio.TestPlatform.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Client;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Client.Interfaces;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
+using Microsoft.Win32.SafeHandles;
 
 namespace AA98_AvlnCodeStudio.Base.Testing.Services;
 
@@ -21,6 +24,7 @@ namespace AA98_AvlnCodeStudio.Base.Testing.Services;
 public sealed class VSTestDiscoveryService
 {
     private const string MissingErrorMessage = "VSTest reported an error without a message.";
+    private const int FileIdInfoClass = 18;
 
     public async Task<TestDiscoveryResult> DiscoverAsync(
         string runnerPath,
@@ -151,7 +155,7 @@ public sealed class VSTestDiscoveryService
             TestCase[] matching = handler.GetNativeCases()
                 .Where(test => test.Id.ToString() == requestedCase.Id
                     && string.Equals(test.ExecutorUri?.ToString(), requestedCase.ExecutorUri, StringComparison.Ordinal)
-                    && string.Equals(test.Source, requestedCase.Source, StringComparison.Ordinal)
+                    && SameSource(test.Source, requestedCase.Source)
                     && string.Equals(test.FullyQualifiedName, requestedCase.FullyQualifiedName, StringComparison.Ordinal))
                 .ToArray();
             if (matching.Length != 1)
@@ -203,6 +207,54 @@ public sealed class VSTestDiscoveryService
             }
         }
     }
+
+    private static bool SameSource(string? first, string? second)
+    {
+        if (string.Equals(first, second, StringComparison.Ordinal))
+        {
+            return true;
+        }
+        if (!OperatingSystem.IsWindows() || first is null || second is null
+            || !string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return SameWindowsFile(first, second);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool SameWindowsFile(string first, string second)
+    {
+        try
+        {
+            using SafeFileHandle firstHandle = File.OpenHandle(first, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using SafeFileHandle secondHandle = File.OpenHandle(second, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return GetFileInformationByHandleEx(firstHandle, FileIdInfoClass, out FileIdInfo firstId, Marshal.SizeOf<FileIdInfo>())
+                && GetFileInformationByHandleEx(secondHandle, FileIdInfoClass, out FileIdInfo secondId, Marshal.SizeOf<FileIdInfo>())
+                && (firstId.FileIdLow != 0 || firstId.FileIdHigh != 0)
+                && firstId.VolumeSerialNumber == secondId.VolumeSerialNumber
+                && firstId.FileIdLow == secondId.FileIdLow
+                && firstId.FileIdHigh == secondId.FileIdHigh;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileIdInfo
+    {
+        public ulong VolumeSerialNumber;
+        public ulong FileIdLow;
+        public ulong FileIdHigh;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(
+        SafeFileHandle file, int informationClass, out FileIdInfo information, int bufferSize);
 
     private sealed class DebugTestHostLauncher(
         Func<int, CancellationToken, Task<IAsyncDisposable>> attachDebugger,
@@ -486,7 +538,7 @@ public sealed class VSTestDiscoveryService
                 TestResult result = _results[0];
                 if (result.TestCase.Id != selectedCase.Id
                     || !string.Equals(result.TestCase.ExecutorUri?.ToString(), selectedCase.ExecutorUri?.ToString(), StringComparison.Ordinal)
-                    || !string.Equals(result.TestCase.Source, selectedCase.Source, StringComparison.Ordinal)
+                    || !SameSource(result.TestCase.Source, selectedCase.Source)
                     || !string.Equals(result.TestCase.FullyQualifiedName, selectedCase.FullyQualifiedName, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException("VSTest returned a result for a different adapter case. "

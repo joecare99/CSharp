@@ -134,6 +134,12 @@ Discovery, single-case execution and debugging use VSTest; Microsoft.Testing.Pla
 
 Before single-case execution, rediscovery must match exactly one case by adapter ID, executor URI, source and fully qualified name. The returned result must match the same identity; display names may differ. Missing, ambiguous or mismatched cases are rejected rather than attributed to the selection.
 
+Source paths are compared exactly, except on Windows where case-only differences
+are accepted if both paths can be opened and their volume and file IDs match.
+This keeps distinct files in case-sensitive Windows directories distinct. If
+file identity cannot be verified, the case is rejected; other platforms retain
+exact source comparison.
+
 `VSTestIdentityAdapterIntegrationTests` exercises a controlled adapter through
 discovery and a real selected-case run. Its normal result passes; a second run
 returns a passed result with the selected ID, executor and source but a different
@@ -142,6 +148,23 @@ rejects the result as a different case. This reproduces no product defect for
 that scenario; it does not cover every adapter, identity mutation or runner.
 The Windows net10.0 run used SDK 11.0.100 and Microsoft.NET.Test.Sdk 18.12.0
 for the fixture. It does not execute MTP or validate debugger attach.
+
+The same fixture also checks a case-only source spelling in the selection and
+in the adapter result, using a real Windows file. Before the fix, rediscovery
+failed on the case-only selection; the prior ordinal comparison also rejected a
+case-only result. Both now pass on Windows. The handler test additionally
+rejects an unverifiable missing source. On Windows net10.0, the focused
+result, identity and error-adapter tests passed 50/50; this does not exercise a
+case-sensitive Windows directory or every filesystem's file ID support.
+
+`ResultWithDistinctCaseVariantFiles_IsRejected` additionally checks two real
+files whose names differ only by case. Set `AA98_CASE_SENSITIVE_TEST_ROOT` to
+an existing, Windows-accessible case-sensitive directory before running it;
+without this setting or on non-Windows platforms the test is inconclusive. The
+test removes its own fixture directory afterward. On a WSL UNC share, Windows
+can access distinct case variants, but `FileIdInfo` is unsupported there: the
+test therefore checks the conservative rejection path, not matching file IDs
+on a case-sensitive Windows filesystem.
 
 An error-level VSTest event makes discovery or selected-case execution fail, even if cases or a result were reported; partial results are not presented as successful. An event with no usable message receives an English fallback diagnostic, consistent with the component's other diagnostics.
 
