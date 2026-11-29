@@ -205,10 +205,28 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
             }
             int filterStart = completionList.Span.Start;
             string filter = filterStart <= position ? source[filterStart..position] : string.Empty;
+            int? escapedIdentifierStart = null;
+            // Roslyn's completion span can start after the backslash inside an identifier.
+            if (filterStart > 0 && filterStart <= position && source[filterStart - 1] == '\\')
+            {
+                SyntaxNode? root = await updatedDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+                SyntaxToken identifier = root?.FindToken(position - 1) ?? default;
+                if (identifier.IsKind(SyntaxKind.IdentifierToken) && identifier.SpanStart < filterStart)
+                {
+                    string prefix = source[identifier.SpanStart..position];
+                    SyntaxToken parsedPrefix = SyntaxFactory.ParseToken(prefix);
+                    if (parsedPrefix.IsKind(SyntaxKind.IdentifierToken)
+                        && !parsedPrefix.ContainsDiagnostics && parsedPrefix.Span.Length == prefix.Length)
+                    {
+                        filter = parsedPrefix.ValueText;
+                        escapedIdentifierStart = identifier.SpanStart;
+                    }
+                }
+            }
             var items = completionService.FilterItems(updatedDocument, completionList.ItemsList.ToImmutableArray(), filter);
             return items
                 .Where(static item => !string.IsNullOrWhiteSpace(item.DisplayText))
-                .Select(item => new CSharpCompletionSuggestion(updatedDocument, completionService, item))
+                .Select(item => new CSharpCompletionSuggestion(updatedDocument, completionService, item, escapedIdentifierStart, position))
                 .ToArray();
         }
         finally
@@ -225,14 +243,26 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
         CompletionChange change = await suggestion.Service.GetChangeAsync(
             suggestion.Document, suggestion.Item, cancellationToken: cancellationToken).ConfigureAwait(false);
         SourceText source = await suggestion.Document.GetTextAsync(cancellationToken).ConfigureAwait(false);
-        SourceText updated = source.WithChanges(change.TextChange);
-        int caret = change.NewPosition ?? change.TextChange.Span.Start + (change.TextChange.NewText?.Length ?? 0);
+        TextChange textChange = change.TextChange;
+        int adjustment = 0;
+        if (suggestion.EscapedIdentifierStart is int identifierStart
+            && textChange.Span.Start > identifierStart
+            && textChange.Span.Start <= suggestion.Position
+            && textChange.Span.End >= suggestion.Position)
+        {
+            adjustment = textChange.Span.Start - identifierStart;
+            textChange = new TextChange(TextSpan.FromBounds(identifierStart, textChange.Span.End), textChange.NewText ?? string.Empty);
+        }
+        SourceText updated = source.WithChanges(textChange);
+        int caret = change.NewPosition is int newPosition
+            ? newPosition - adjustment
+            : textChange.Span.Start + (textChange.NewText?.Length ?? 0);
         if (caret < 0 || caret > updated.Length)
         {
             throw new InvalidOperationException("The completion provider returned an invalid caret position.");
         }
         return new CSharpCompletionEdit(
-            change.TextChange.Span.Start, change.TextChange.Span.Length, change.TextChange.NewText ?? string.Empty, caret);
+            textChange.Span.Start, textChange.Span.Length, textChange.NewText ?? string.Empty, caret);
     }
 
     /// <summary>
@@ -2069,16 +2099,21 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
 
 public sealed class CSharpCompletionSuggestion
 {
-    internal CSharpCompletionSuggestion(Document document, CompletionService service, CompletionItem item)
+    internal CSharpCompletionSuggestion(
+        Document document, CompletionService service, CompletionItem item, int? escapedIdentifierStart, int position)
     {
         Document = document;
         Service = service;
         Item = item;
+        EscapedIdentifierStart = escapedIdentifierStart;
+        Position = position;
     }
 
     internal Document Document { get; }
     internal CompletionService Service { get; }
     internal CompletionItem Item { get; }
+    internal int? EscapedIdentifierStart { get; }
+    internal int Position { get; }
     public string DisplayText => Item.DisplayText;
 
     public override string ToString()

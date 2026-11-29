@@ -36,6 +36,11 @@ Completion also honors an already-canceled request before returning an empty
 result for an unknown or ambiguously owned file. Without cancellation, those
 cases still return no suggestions; open buffers are not saved.
 
+Completion matches valid Unicode escapes in identifier prefixes (for example
+`this.\u0044r` matches `Draft`). Applying the suggestion replaces the whole
+identifier, including the escape, and places the caret after the inserted name.
+Incomplete or invalid escapes retain Roslyn's normal completion behavior.
+
 The focused net10 tests cover ambiguous ownership, cancellation, unsaved
 cross-file snapshots, framework selection and stale workbench results. They
 passed on Windows and Linux; the isolated restore still reports existing
