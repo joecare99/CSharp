@@ -10,5 +10,6 @@
     <EmbeddedResource Remove="obj\**" />
     <None Remove="obj\**" />
   </ItemGroup>
+  <Import Project="..\Directory.Build.props" />
 
 </Project>

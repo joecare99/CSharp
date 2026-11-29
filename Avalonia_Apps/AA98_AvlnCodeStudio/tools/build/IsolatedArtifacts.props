@@ -4,7 +4,12 @@
     <BaseIntermediateOutputPath Condition="'$(BaseIntermediateOutputPath)' == ''">$(HostArtifactRoot)\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
     <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildProjectDirectory)\obj\**;$(MSBuildProjectDirectory)\bin\**</DefaultItemExcludes>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(HostArtifactRoot)' != '' and '$(MSBuildProjectExtensionsPath)' == ''">
+  <PropertyGroup Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' != '' and '$(HostIntermediateRoot)' != ''">
+    <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">$(HostOutputRoot)\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(BaseIntermediateOutputPath)' == ''">$(HostIntermediateRoot)\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildProjectDirectory)\obj\**;$(MSBuildProjectDirectory)\bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+  <PropertyGroup Condition="('$(HostArtifactRoot)' != '' or ('$(HostOutputRoot)' != '' and '$(HostIntermediateRoot)' != '')) and '$(MSBuildProjectExtensionsPath)' == ''">
     <_IsolationWorkbenchCoreProject>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..', '..', 'CSharpBible', 'Data', 'Workbench.Builder', 'Workbench.Builder.Core', 'Workbench.Builder.Core.csproj'))</_IsolationWorkbenchCoreProject>
     <_IsolationWorkbenchCoreParent>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'AA98_AvlnCodeStudio.Building.Workbench', 'AA98_AvlnCodeStudio.Building.Workbench.csproj'))</_IsolationWorkbenchCoreParent>
   </PropertyGroup>
@@ -14,7 +19,11 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(_IsolationWorkbenchCoreProject)' != '' and '$(MSBuildProjectFullPath)' == '$(_IsolationWorkbenchCoreProject)'">
     <!-- The external Directory.Build.props appends Configuration before its default is set. -->
-    <BaseIntermediateOutputPath>$(HostArtifactRoot)\obj.net\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(HostArtifactRoot)' != ''">$(HostArtifactRoot)\bin\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseOutputPath Condition="'$(HostArtifactRoot)' == ''">$(HostOutputRoot)\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' != ''">$(HostArtifactRoot)\obj.net\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == ''">$(HostIntermediateRoot)\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
     <OutputPath Condition="'$(Configuration)' == ''">$(BaseOutputPath)Debug\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' != ''">$(BaseOutputPath)$(Configuration)\</OutputPath>
   </PropertyGroup>
 </Project>

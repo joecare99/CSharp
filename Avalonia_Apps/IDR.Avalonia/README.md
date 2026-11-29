@@ -30,7 +30,7 @@ Starting the app without arguments opens the Avalonia UI. Use the `analyze` comm
 ```powershell
 $env:IDR_SAMPLE_PE = '.\sample.exe'
 $env:IDR_KNOWLEDGE_BASE_DIRECTORY = Join-Path $env:APPDATA 'IDR'
-$app = '.\artifacts\win-x64\IDR.App.dll'
+$app = '..\..\bin\publish\IDR.Avalonia\win-x64\IDR.App.dll'
 dotnet $app analyze `
   --input $env:IDR_SAMPLE_PE `
   --delphi-version 7 `
@@ -40,11 +40,11 @@ dotnet $app analyze `
   --input $env:IDR_SAMPLE_PE `
   --version Delphi7 `
   --knowledge-base (Join-Path $env:IDR_KNOWLEDGE_BASE_DIRECTORY 'kb7.bin') `
-  --output .\analysis.json `
+  --output ..\..\Temp\analysis.json `
   --progress
 ```
 
-Use `dotnet .\artifacts\win-x64\IDR.App.dll analyze --help` for all options. Invoke the DLL through `dotnet` for a real console host and reliable stdout/exit-code propagation; the `.exe` apphost is built as a Windows GUI executable. Full JSON includes the parsed Delphi form hierarchy/property data and `FormCount`; `--summary-only` returns counts (including form count) and diagnostics without form, item, or disassembly arrays. Progress is tab-separated on standard error, keeping standard output valid JSON. Exit codes are `0` when analysis completes (diagnostics are included in the JSON), `1` for syntax/required-option errors or input/analysis/output failures, `2` for unsupported Delphi versions or conflicting Knowledge Base options, and `130` for cancellation (Ctrl+C). The command host uses System.CommandLine 2.x and does not initialize the Avalonia UI.
+Use `dotnet ..\..\bin\publish\IDR.Avalonia\win-x64\IDR.App.dll analyze --help` for all options. Invoke the DLL through `dotnet` for a real console host and reliable stdout/exit-code propagation; the `.exe` apphost is built as a Windows GUI executable. Full JSON includes the parsed Delphi form hierarchy/property data and `FormCount`; `--summary-only` returns counts (including form count) and diagnostics without form, item, or disassembly arrays. Progress is tab-separated on standard error, keeping standard output valid JSON. Exit codes are `0` when analysis completes (diagnostics are included in the JSON), `1` for syntax/required-option errors or input/analysis/output failures, `2` for unsupported Delphi versions or conflicting Knowledge Base options, and `130` for cancellation (Ctrl+C). The command host uses System.CommandLine 2.x and does not initialize the Avalonia UI.
 
 Set `IDR_SAMPLE_PE` to a Delphi EXE or DLL to analyze, and place the matching `kb<Version>.bin` file in the Knowledge Base directory. The sample PE path can be relative to the current directory; the Knowledge Base example uses the current user's standard application-data directory.
 
@@ -53,8 +53,8 @@ Set `IDR_SAMPLE_PE` to a Delphi EXE or DLL to analyze, and place the matching `k
 The managed application targets AnyCPU. Choose a Windows runtime identifier to produce the matching app host and native Avalonia dependencies:
 
 ```powershell
-dotnet publish .\src\IDR.App\IDR.App.csproj --configuration Release --runtime win-x64 --self-contained false --output .\artifacts\win-x64
-dotnet publish .\src\IDR.App\IDR.App.csproj --configuration Release --runtime win-x86 --self-contained false --output .\artifacts\win-x86
+dotnet publish .\src\IDR.App\IDR.App.csproj --configuration Release --runtime win-x64 --self-contained false --output ..\..\bin\publish\IDR.Avalonia\win-x64
+dotnet publish .\src\IDR.App\IDR.App.csproj --configuration Release --runtime win-x86 --self-contained false --output ..\..\bin\publish\IDR.Avalonia\win-x86
 ```
 
 The published application requires the matching .NET 10 Desktop Runtime. Use `--self-contained true` when publishing a bundle that should include the runtime.

@@ -6,7 +6,16 @@
 		<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' != ''">$(HostArtifactRoot)\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
 		<BaseOutputPath Condition="'$(HostArtifactRoot)' == ''">$(UpDir)\..\bin\$(MSBuildProjectName)\</BaseOutputPath>
 		<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == ''">$(UpDir)\..\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+		<BaseOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' != ''">$(HostOutputRoot)\$(MSBuildProjectName)\</BaseOutputPath>
+		<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostIntermediateRoot)' != ''">$(HostIntermediateRoot)\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+		<_InjectAA98RestoreIsolation Condition="'$(CustomAfterDirectoryBuildProps)' == '' and ('$(HostArtifactRoot)' != '' or ('$(HostOutputRoot)' != '' and '$(HostIntermediateRoot)' != ''))">true</_InjectAA98RestoreIsolation>
 	</PropertyGroup>
+  <!-- NuGet's project restore walk does not propagate ProjectReference AdditionalProperties. -->
+  <Target Name="_ConfigureAA98RestoreIsolation" BeforeTargets="_FilterRestoreGraphProjectInputItems" Condition="'$(_InjectAA98RestoreIsolation)' == 'true'">
+    <PropertyGroup>
+      <_GenerateRestoreGraphProjectEntryInputProperties>$(_GenerateRestoreGraphProjectEntryInputProperties);CustomAfterDirectoryBuildProps=$([MSBuild]::Escape('$(MSBuildThisFileDirectory)tools\build\IsolatedArtifacts.props'));HostArtifactRoot=$([MSBuild]::Escape('$(HostArtifactRoot)'));HostOutputRoot=$([MSBuild]::Escape('$(HostOutputRoot)'));HostIntermediateRoot=$([MSBuild]::Escape('$(HostIntermediateRoot)'))</_GenerateRestoreGraphProjectEntryInputProperties>
+    </PropertyGroup>
+  </Target>
   <ItemGroup>
     <Compile Remove="obj\**" />
     <EmbeddedResource Remove="obj\**" />

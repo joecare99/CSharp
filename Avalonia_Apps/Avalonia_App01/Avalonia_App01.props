@@ -2,8 +2,8 @@
 	<Import Project="..\Solution.Props" />
 	<PropertyGroup>
 		<UpDir>..\$(UpDir)</UpDir>
-		<BaseOutputPath>$(UpDir)\..\bin\$(MSBuildProjectName)\</BaseOutputPath>
-		<BaseIntermediateOutputPath>$(UpDir)\..\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+		<BaseOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' == ''">$(UpDir)\..\bin\$(MSBuildProjectName)\</BaseOutputPath>
+		<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostIntermediateRoot)' == ''">$(UpDir)\..\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
 	</PropertyGroup>
   <ItemGroup>
     <Compile Remove="obj\**" />

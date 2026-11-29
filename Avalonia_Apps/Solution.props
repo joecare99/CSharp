@@ -1,9 +1,11 @@
 <Project>
-	<PropertyGroup Condition="'$(HostArtifactRoot)' == '' and '$(UpDir)' == '' and '$(OS)' == 'Windows_NT'">
-		<HostArtifactRoot>$(MSBuildThisFileDirectory)..\artifacts\windows</HostArtifactRoot>
+	<PropertyGroup Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' == '' and '$(HostIntermediateRoot)' == '' and '$(UpDir)' == '' and '$(OS)' == 'Windows_NT'">
+		<HostOutputRoot>$(MSBuildThisFileDirectory)..\bin\windows</HostOutputRoot>
+		<HostIntermediateRoot>$(MSBuildThisFileDirectory)..\obj.net\windows</HostIntermediateRoot>
 	</PropertyGroup>
-	<PropertyGroup Condition="'$(HostArtifactRoot)' == '' and '$(UpDir)' == '' and '$(OS)' != 'Windows_NT'">
-		<HostArtifactRoot>$(MSBuildThisFileDirectory)..\artifacts\linux</HostArtifactRoot>
+	<PropertyGroup Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' == '' and '$(HostIntermediateRoot)' == '' and '$(UpDir)' == '' and '$(OS)' != 'Windows_NT'">
+		<HostOutputRoot>$(MSBuildThisFileDirectory)..\bin\linux</HostOutputRoot>
+		<HostIntermediateRoot>$(MSBuildThisFileDirectory)..\obj.net\linux</HostIntermediateRoot>
 	</PropertyGroup>
 	<PropertyGroup>
 		<UpDir Condition="'$(UpDir)' == ''">..</UpDir>
@@ -11,6 +13,9 @@
 		<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' != ''">$(HostArtifactRoot)\obj.net\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
 		<BaseOutputPath Condition="'$(HostArtifactRoot)' == ''">$(UpDir)\..\bin\$(MSBuildProjectName)\</BaseOutputPath>
 		<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == ''">$(UpDir)\..\obj.net\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+		<BaseOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' != ''">$(HostOutputRoot)\$(MSBuildProjectName)\</BaseOutputPath>
+		<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostIntermediateRoot)' != ''">$(HostIntermediateRoot)\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+		<VSTestResultsDirectory Condition="'$(VSTestResultsDirectory)' == ''">$(MSBuildThisFileDirectory)..\Temp\TestResults\$(MSBuildProjectName)</VSTestResultsDirectory>
 		<LangVersion>latest</LangVersion>
 		<Nullable>enable</Nullable>
 		<DefineConstants>NULLABLE</DefineConstants>

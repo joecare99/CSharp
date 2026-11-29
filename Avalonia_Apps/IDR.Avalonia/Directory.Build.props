@@ -1,4 +1,6 @@
 <Project>
+  <Import Project="..\Solution.props" />
+  <Import Project="..\Directory.Build.props" />
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <LangVersion>latest</LangVersion>

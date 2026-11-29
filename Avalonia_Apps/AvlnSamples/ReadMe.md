@@ -4,6 +4,11 @@
 
 This repository contains samples for migrating WPF applications to Avalonia UI, preserving MVVM, Dependency Injection, and CommunityToolkit.Mvvm.
 
+Generated ControlSamples packages go to the project's external output directory,
+for example `CSharp\bin\windows\ControlSamples.Pack\packages`. The previously
+versioned local packages from this workspace were preserved under
+`CSharp\bin\legacy-packages\AvlnSamples`.
+
 ## ??? Project Structure
 
 ```

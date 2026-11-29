@@ -16,17 +16,26 @@ case "$command_name" in
     ;;
 esac
 
+custom_root=false
+root_pattern='(^|[;:])hostartifactroot[[:space:]]*='
 for argument in "$@"; do
   if [[ "${argument,,}" == *customafterdirectorybuildprops* ]]; then
     echo "CustomAfterDirectoryBuildProps is reserved by the isolation wrapper." >&2
     exit 2
   fi
+  if [[ "${argument,,}" =~ $root_pattern ]]; then
+    custom_root=true
+  fi
 done
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
-artifact_root="$repo_root/../../artifacts/linux"
-mkdir -p "$artifact_root"
+properties=()
+if [[ "$custom_root" == false ]]; then
+  workspace_parent="$(cd -- "$repo_root/../.." && pwd -P)"
+  properties+=("-p:HostArtifactRoot=" "-p:HostOutputRoot=$workspace_parent/bin/linux"
+               "-p:HostIntermediateRoot=$workspace_parent/obj.net/linux")
+fi
 
-exec dotnet "$command_name" "-p:HostArtifactRoot=$artifact_root" \
+exec dotnet "$command_name" "${properties[@]}" \
   "-p:CustomAfterDirectoryBuildProps=$script_dir/IsolatedArtifacts.props" "$@"

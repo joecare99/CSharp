@@ -2,8 +2,7 @@
 
 ## Status
 - The CodeQL analysis script was hardened and rerun successfully.
-- A fresh top-50 report was generated at:
-  - `DevOps/CodeQL/Results/run-20260826-152511/top-errors-50.json`
+- A top-50 report was previously recorded for `run-20260826-152511`; it was not present when the remaining CodeQL results were moved to `CSharp/Temp/CodeQL/Results`.
 - Several top findings were addressed in code and tests.
 - The remaining validation blocker is environmental: some shared projects require a signing key (`sgLib.snk`) or equivalent signing config.
 
@@ -32,8 +31,8 @@
 
 ## Resume plan
 1. Re-run the CodeQL analysis to inspect the next batch of findings:
-   - `pwsh -NoProfile -File .\Tools\Skills\CodeQL\Invoke-CodeQLAnalysis.ps1 -CodeQLPath C:\Projekte\CSharp\Tools\codeql\codeql\codeql.exe -RootPath C:\Projekte\CSharp\Avalonia_Apps -BuildMode none -Overwrite -TopN 50`
-2. Review the latest report in `DevOps/CodeQL/Results`.
+   - `pwsh -NoProfile -File ..\Tools\Skills\CodeQL\Invoke-CodeQLAnalysis.ps1 -CodeQLPath C:\Projekte\CSharp\Tools\codeql\codeql\codeql.exe -RootPath C:\Projekte\CSharp\Avalonia_Apps -BuildMode none -Overwrite -TopN 50`
+2. Review the latest report in `CSharp/Temp/CodeQL/Results`.
 3. Fix the next highest-impact findings, prioritizing:
    - remaining `cs/equality-on-floats`
    - nullability issues (`cs/dereferenced-value-may-be-null`)

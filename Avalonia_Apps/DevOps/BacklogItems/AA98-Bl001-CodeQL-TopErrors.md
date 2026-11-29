@@ -4,7 +4,7 @@
 Review and reduce the findings from the latest CodeQL run without broadening the scope beyond the highest-confidence issues.
 
 ## Scope
-The analysis is limited to the concrete top errors from `DevOps/CodeQL/Results/run-20260816-210337/top-errors-20.json` and their code paths.
+The analysis is limited to the concrete top errors from `CSharp/Temp/CodeQL/Results/run-20260816-210337/top-errors-20.json` and their code paths. The generated CodeQL results were moved outside the source tree.
 
 ## Findings Summary
 

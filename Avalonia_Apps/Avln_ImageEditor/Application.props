@@ -7,5 +7,7 @@
 	<UpDir>..\$(UpDir)</UpDir>
 	<BaseOutputPath Condition="'$(_ImageEditorHasArtifactRoot)' != 'true'">$(UpDir)\..\bin\$(MSBuildProjectName)\</BaseOutputPath>
 	<BaseIntermediateOutputPath Condition="'$(_ImageEditorHasArtifactRoot)' != 'true'">$(UpDir)\..\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+	<BaseOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostOutputRoot)' != ''">$(HostOutputRoot)\$(MSBuildProjectName)\</BaseOutputPath>
+	<BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == '' and '$(HostIntermediateRoot)' != ''">$(HostIntermediateRoot)\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
   </PropertyGroup>
 </Project>

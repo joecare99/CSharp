@@ -13,10 +13,14 @@ if (@($Arguments | Where-Object { $_ -match '(?i)CustomAfterDirectoryBuildProps'
     exit 2
 }
 
-$artifactRoot = [System.IO.Path]::GetFullPath(
-    (Join-Path $PSScriptRoot '..\..\..\..\artifacts\windows'))
-New-Item -ItemType Directory -Force -Path $artifactRoot | Out-Null
+$properties = @()
+if (@($Arguments | Where-Object { $_ -match '(?i)(^|[;:])HostArtifactRoot\s*=' }).Count -eq 0) {
+    $workspaceParent = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\..'))
+    $properties += '-p:HostArtifactRoot='
+    $properties += "-p:HostOutputRoot=$(Join-Path $workspaceParent 'bin\windows')"
+    $properties += "-p:HostIntermediateRoot=$(Join-Path $workspaceParent 'obj.net\windows')"
+}
 
 $isolationProps = Join-Path $PSScriptRoot 'IsolatedArtifacts.props'
-& dotnet $Command "-p:HostArtifactRoot=$artifactRoot" "-p:CustomAfterDirectoryBuildProps=$isolationProps" @Arguments
+& dotnet $Command @properties "-p:CustomAfterDirectoryBuildProps=$isolationProps" @Arguments
 exit $LASTEXITCODE

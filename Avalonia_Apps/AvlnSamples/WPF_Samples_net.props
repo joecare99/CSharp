@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="..\Solution.props" />
   <PropertyGroup>
 	  <UpDir>..\..</UpDir>
 	  <BaseOutputPath>..\..\..\bin\$(MSBuildProjectName)\</BaseOutputPath>

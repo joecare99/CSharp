@@ -49,14 +49,25 @@ For WSL/Linux, use the same wrapper and commands, for example:
 bash tools/build/dotnet-isolated.sh test ./AA98_AvlnCodeStudio.slnx --framework net10.0
 ```
 
-The wrappers set `HostArtifactRoot` and inject `tools/build/IsolatedArtifacts.props`
+The wrappers set host-specific output and intermediate roots and inject `tools/build/IsolatedArtifacts.props`
 through `CustomAfterDirectoryBuildProps`, before MSBuild chooses its project
 extensions path. This preserves normal directory and project imports, fills in
 missing output paths for references that do not import the shared solution
 props, and excludes existing project-local `obj` and `bin` from SDK default
-items. Defaults are `artifacts/windows` and `artifacts/linux` beneath the
-shared workspace parent. Pass `-p:HostArtifactRoot=<absolute-path>` to either
-wrapper to select another root; use distinct roots for concurrent builds.
+items. Defaults are `CSharp/bin/windows` and `CSharp/obj.net/windows` on
+Windows, and `CSharp/bin/linux` and `CSharp/obj.net/linux` on Linux.
+Pass `-p:HostArtifactRoot=<absolute-path>` to either wrapper for the existing
+single-root layout (`bin` and project-specific `obj` or `obj.net`); use
+distinct roots for concurrent builds.
+The workspace's `Directory.Build.props` also sets early defaults for SDK-style
+projects that do not explicitly import `Solution.props`. Projects may still
+select explicit output paths. VSTest results default to
+`CSharp/Temp/TestResults/<project>`; `--results-directory` can
+select a different location.
+Do not put test or build roots under `Avalonia_Apps`; use a separate temporary
+directory such as `CSharp\Temp`, and remove the run's own root after its
+processes exit. Preserve any evidence that must be retained outside the source
+tree.
 `CustomAfterDirectoryBuildProps` is reserved by the wrappers. A direct
 `dotnet` invocation with only `HostArtifactRoot` does **not** isolate projects
 that do not consume that property. Explicit custom intermediate/extensions
@@ -69,16 +80,18 @@ give that specific project a configuration-independent base intermediate path;
 the SDK still separates configuration-specific intermediates. The isolated
 Workbench parent retains its configuration for references outside the solution,
 and the external project's default output path includes Debug when configuration
-was not yet set. These adjustments apply only when the isolation props are
-injected. Normal builds without them are unaffected.
-The guard uses the effective `HostArtifactRoot`, which some directory props
-supply by default even if it was not passed on the command line.
+was not yet set. The AA98 project and solution restore hooks also inject these
+props for direct `dotnet` invocations using the workspace defaults or explicit
+artifact roots. A caller supplying `CustomAfterDirectoryBuildProps` remains
+responsible for that custom isolation setup.
+The guard checks either the explicit `HostArtifactRoot` or the separate
+`HostOutputRoot` and `HostIntermediateRoot`.
 
 To verify a fresh solution restore **and** build through this actual reference
 graph on Windows, choose a root that does not exist and run:
 
 ```powershell
-$root = Join-Path (Get-Location) 'artifacts\verify-workbench-core-windows'
+$root = Join-Path (Get-Location) '..\..\Temp\verify-workbench-core-windows'
 .\tools\build\verify-workbench-core-isolation.ps1 -ArtifactRoot $root
 ```
 
@@ -86,6 +99,14 @@ The check requires both the restore and net10.0 build verification messages
 and a successful solution build. It leaves the root for inspection; remove
 only that root after use. The injected verification targets assert the same
 assets path and its existence rather than relying solely on evaluated paths.
+
+To check the direct solution entry point as well, use a fresh, separate root,
+restore `AA98_AvlnCodeStudio.slnx` with `HostOutputRoot`, `HostIntermediateRoot`
+and both verification-target properties, and require the restore message.
+Then build `AA98_AvlnCodeStudio.Building.Workbench` for net10.0 with the same
+properties and `--no-restore`, requiring the build message. Remove the test
+root after inspection. The normal NuGet restore graph is covered; custom
+restore graph implementations require separate verification.
 
 For configuration regression checks, run solution restore and a net10.0 build
 with `-p:Configuration=Debug` and then `Release`, using a fresh, distinct
@@ -147,13 +168,13 @@ To check the evaluated intermediate and early extension paths across the actual
 solution graph, including referenced external projects, run:
 
 ```powershell
-$root = Join-Path (Get-Location) 'artifacts\verify-isolation-windows'
+$root = Join-Path (Get-Location) '..\..\Temp\verify-isolation-windows'
 $verify = Join-Path (Get-Location) 'tools\build\VerifyIsolation.targets'
 .\tools\build\dotnet-isolated.ps1 msbuild .\AA98_AvlnCodeStudio.slnx -graphBuild -t:VerifyIsolation "-p:HostArtifactRoot=$root" "-p:CustomAfterMicrosoftCommonTargets=$verify" "-p:CustomAfterMicrosoftCommonCrossTargetingTargets=$verify"
 ```
 
 ```bash
-root="$PWD/artifacts/verify-isolation-linux"
+root="$PWD/../../Temp/verify-isolation-linux"
 verify="$PWD/tools/build/VerifyIsolation.targets"
 bash tools/build/dotnet-isolated.sh msbuild AA98_AvlnCodeStudio.slnx -graphBuild -t:VerifyIsolation "-p:HostArtifactRoot=$root" "-p:CustomAfterMicrosoftCommonTargets=$verify" "-p:CustomAfterMicrosoftCommonCrossTargetingTargets=$verify"
 ```
@@ -172,7 +193,7 @@ zero process exit code:
 For the focused compact-layout check, use a unique artifact root:
 
 ```powershell
-$root = Join-Path (Get-Location) 'artifacts\compact-workbench-smoke'
+$root = Join-Path (Get-Location) '..\..\Temp\compact-workbench-smoke'
 .\tools\build\dotnet-isolated.ps1 run --project tools\WorkbenchArchitectureSmoke\WorkbenchArchitectureSmoke.csproj "-p:HostArtifactRoot=$root" -- --compact-only
 ```
 
