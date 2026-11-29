@@ -2535,6 +2535,71 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public async Task TextBlockLetterSpacing_EditingPreservesSourceAndHistory()
+    {
+        const string original = "<TextBlock LetterSpacing='02.50' />";
+        AxamlDesignerViewModel viewModel = new();
+        string? published = null;
+        viewModel.MarkupChanged += (_, args) => published = args.Markup;
+        viewModel.LoadMarkup(original);
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+        var spacing = viewModel.PropertyProvider.Properties.Single(row => row.Name == "LetterSpacing");
+        Assert.IsFalse(spacing.TrySetValue("NaN"));
+        Assert.IsFalse(spacing.TrySetValue("Infinity"));
+        Assert.IsTrue(spacing.TrySetValue("-1.25"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        string edited = published!;
+        StringAssert.Contains(edited, "LetterSpacing='-1.25'");
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(original, published);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual(edited, published);
+
+        AxamlDesignerViewModel omitted = new();
+        omitted.LoadMarkup("<TextBlock />");
+        omitted.SelectedNode = omitted.PreviewRoot;
+        var defaultSpacing = omitted.PropertyProvider.Properties.Single(row => row.Name == "LetterSpacing");
+        Assert.IsTrue(defaultSpacing.TrySetValue("1.5"));
+        await omitted.PropertyProvider.ApplyAsync();
+        Assert.AreEqual("1.5", omitted.PreviewRoot!.Properties["LetterSpacing"]);
+        omitted.UndoCommand.Execute(null);
+        Assert.IsFalse(omitted.PreviewRoot!.Properties.ContainsKey("LetterSpacing"));
+        omitted.RedoCommand.Execute(null);
+        Assert.AreEqual("1.5", omitted.PreviewRoot!.Properties["LetterSpacing"]);
+
+        foreach (string source in new[]
+        {
+            "<TextBlock LetterSpacing='{Binding Spacing}' />",
+            "<TextBlock LetterSpacing='{StaticResource Spacing}' />",
+            "<TextBlock LetterSpacing='{DynamicResource Spacing}' />",
+            "<TextBlock xmlns:e='urn:foreign' LetterSpacing='3' e:LetterSpacing='2' />",
+            "<TextBlock LetterSpacing='3'><TextBlock.LetterSpacing>2</TextBlock.LetterSpacing></TextBlock>",
+        })
+        {
+            AxamlDesignerViewModel other = new();
+            string? changed = null;
+            other.MarkupChanged += (_, args) => changed = args.Markup;
+            other.LoadMarkup(source);
+            other.SelectedNode = other.PreviewRoot;
+            var row = other.PropertyProvider.Properties.Single(property => property.Name == "LetterSpacing");
+            Assert.IsFalse(row.IsEditable, source);
+            Assert.IsFalse(row.TrySetValue("5"), source);
+            await other.PropertyProvider.DiscardAsync();
+            var width = other.PropertyProvider.Properties.Single(property => property.Name == "Width");
+            Assert.IsTrue(width.TrySetValue("40"), source);
+            await other.PropertyProvider.ApplyAsync();
+            string modified = changed!;
+            Assert.AreEqual(source.Replace(" />", "/>", StringComparison.Ordinal),
+                modified.Replace(" Width=\"40\"", string.Empty, StringComparison.Ordinal)
+                    .Replace(" />", "/>", StringComparison.Ordinal), source);
+            other.UndoCommand.Execute(null);
+            Assert.AreEqual(source, changed, source);
+            other.RedoCommand.Execute(null);
+            Assert.AreEqual(modified, changed, source);
+        }
+    }
+
+    [TestMethod]
     public async Task TextBlockLineSpacing_EditingPreservesSourceAndHistory()
     {
         const string original = "<TextBlock LineSpacing='02.50' />";

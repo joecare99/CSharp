@@ -19,6 +19,60 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class AxamlPreviewResourcesTests
 {
     [TestMethod]
+    public void TextBlockLetterSpacing_PreviewsOnlySafeFiniteLiterals()
+    {
+        AxamlPreviewService service = new();
+        double nativeDefault = new TextBlock().LetterSpacing;
+        foreach ((string markup, double expected, bool readOnly, bool invalid) in new[]
+        {
+            ("<TextBlock />", nativeDefault, false, false),
+            ("<TextBlock LetterSpacing='0' />", 0d, false, false),
+            ("<TextBlock LetterSpacing='2.5' />", 2.5, false, false),
+            ("<TextBlock LetterSpacing='-1.25' />", -1.25, false, false),
+            ("<TextBlock LetterSpacing='1e2' />", 100d, false, false),
+            ("<TextBlock LetterSpacing='NaN' />", nativeDefault, false, true),
+            ("<TextBlock LetterSpacing='Infinity' />", nativeDefault, false, true),
+            ("<TextBlock LetterSpacing='1e9999' />", nativeDefault, false, true),
+            ("<TextBlock LetterSpacing='1,5' />", nativeDefault, false, true),
+            ("<TextBlock LetterSpacing='{Binding Spacing}' />", nativeDefault, true, false),
+            ("<TextBlock LetterSpacing='{StaticResource Spacing}' />", nativeDefault, true, false),
+            ("<TextBlock LetterSpacing='{DynamicResource Spacing}' />", nativeDefault, true, false),
+            ("<TextBlock xmlns:a='https://github.com/avaloniaui' a:LetterSpacing='3' />", nativeDefault, true, false),
+            ("<TextBlock xmlns:e='urn:foreign' LetterSpacing='3' e:LetterSpacing='2' />", nativeDefault, true, false),
+            ("<TextBlock LetterSpacing='3' TextBlock.LetterSpacing='2' />", nativeDefault, true, false),
+            ("<TextBlock><TextBlock.LetterSpacing>2</TextBlock.LetterSpacing></TextBlock>", nativeDefault, true, false),
+            ("<TextBlock LetterSpacing='3'><TextBlock.LetterSpacing>2</TextBlock.LetterSpacing></TextBlock>", nativeDefault, true, false),
+        })
+        {
+            AxamlPreviewNode node = service.Parse(markup);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "LetterSpacing");
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            Grid wrapper = (Grid)preview.GetLogicalDescendants().OfType<Border>()
+                .Single(border => ReferenceEquals(border.Tag, node)).Child!;
+            Assert.AreEqual(expected, ((TextBlock)wrapper.Children[0]).LetterSpacing, markup);
+            Assert.AreEqual(readOnly, descriptor.IsReadOnly, markup);
+            Assert.AreEqual(invalid, descriptor.ValidationError is not null, markup);
+            if (markup == "<TextBlock />")
+            {
+                Assert.AreEqual(nativeDefault.ToString(CultureInfo.InvariantCulture), descriptor.Value);
+                Assert.AreEqual(AxamlPropertyEditorKind.Number, descriptor.EditorKind);
+            }
+        }
+
+        const string resolvedResource = """
+            <TextBlock xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' LetterSpacing='{StaticResource Spacing}'>
+              <TextBlock.Resources><x:String x:Key='Spacing'>3.5</x:String></TextBlock.Resources>
+            </TextBlock>
+            """;
+        AxamlPreviewNode resourceNode = service.Parse(resolvedResource);
+        AxamlPreviewControl resourcePreview = new() { PreviewNode = resourceNode };
+        Grid resourceWrapper = (Grid)resourcePreview.GetLogicalDescendants().OfType<Border>()
+            .Single(border => ReferenceEquals(border.Tag, resourceNode)).Child!;
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(resourceNode, "LetterSpacing").IsReadOnly);
+        Assert.AreEqual(nativeDefault, ((TextBlock)resourceWrapper.Children[0]).LetterSpacing);
+    }
+
+    [TestMethod]
     public void TextBlockLineSpacing_UsesNativeDefaultAndSafeLiterals()
     {
         AxamlPreviewService service = new();

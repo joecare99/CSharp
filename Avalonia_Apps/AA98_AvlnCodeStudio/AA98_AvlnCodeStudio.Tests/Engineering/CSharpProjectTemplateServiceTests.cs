@@ -426,10 +426,9 @@ public sealed class CSharpProjectTemplateServiceTests
         }
     }
 
-    private static string CreateTestDirectory([CallerFilePath] string sourceFilePath = "")
+    private static string CreateTestDirectory()
     {
-        string repositoryRoot = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFilePath)!, "..", ".."));
-        string root = Path.Combine(repositoryRoot, $"TemplateTest_{Guid.NewGuid():N}", "src");
+        string root = Path.Combine(Path.GetTempPath(), $"TemplateTest_{Guid.NewGuid():N}", "src");
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "Directory.Packages.props"), "<Project />");
         return root;

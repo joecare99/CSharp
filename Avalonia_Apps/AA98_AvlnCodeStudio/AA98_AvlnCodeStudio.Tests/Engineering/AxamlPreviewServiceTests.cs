@@ -992,6 +992,16 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void TextBlockLetterSpacing_RejectsStalePropertyElement()
+    {
+        AxamlPreviewService service = new();
+        const string original = "<TextBlock LetterSpacing='2'></TextBlock>";
+        AxamlPreviewNode node = service.Parse(original);
+        const string changed = "<TextBlock LetterSpacing='2'><TextBlock.LetterSpacing>3</TextBlock.LetterSpacing></TextBlock>";
+        Assert.ThrowsExactly<InvalidDataException>(() => service.UpdateAttribute(changed, node, "LetterSpacing", "4"));
+    }
+
+    [TestMethod]
     public void TextBlockLineSpacing_RejectsStalePropertyElement()
     {
         AxamlPreviewService service = new();

@@ -16,7 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Fixtures\LanguageReferenceOverlay\**\*.cs" />
-    <Content Include="Fixtures\LanguageReferenceOverlay\**\*">
+    <Content Include="Fixtures\LanguageReferenceOverlay\**\*"
+             Exclude="Fixtures\LanguageReferenceOverlay\**\bin\**;Fixtures\LanguageReferenceOverlay\**\obj\**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
