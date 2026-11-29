@@ -122,6 +122,7 @@ internal static class Program
                     <TextBox x:Name="UserNameTextBox" Text="Ada" />
                     <CheckBox x:Name="RememberMeCheckBox" IsChecked="True" CommandParameter="remember-me" />
                     <ToggleButton x:Name="PinnedToggleButton" Content="Pin" IsChecked="True" CommandParameter="pin" />
+                    <RepeatButton x:Name="MoreRepeatButton" Content="More" CommandParameter="more" />
                     <ColorPicker x:Name="ThemeColorPicker" Color="#FF123456" />
                     <TabControl x:Name="SettingsTabControl" SelectedIndex="1">
                       <TabItem Header="General" />
@@ -194,6 +195,7 @@ internal static class Program
                     <TextBox x:Name="UserNameTextBox" Text="Ada" />
                     <CheckBox x:Name="RememberMeCheckBox" IsChecked="True" CommandParameter="remember-me" />
                     <ToggleButton x:Name="PinnedToggleButton" Content="Pin" IsChecked="True" CommandParameter="pin" />
+                    <RepeatButton x:Name="MoreRepeatButton" Content="More" CommandParameter="more" />
                     <ColorPicker x:Name="ThemeColorPicker" Color="#FF123456" />
                     <TabControl x:Name="SettingsTabControl" SelectedIndex="1">
                       <TabItem Header="General" />
@@ -242,6 +244,10 @@ internal static class Program
                 "The approved proposal did not bind the ToggleButton command.");
             Check(generatedMarkup.Contains("CommandParameter=\"pin\"", StringComparison.Ordinal),
                 "The approved proposal did not preserve the ToggleButton command parameter.");
+            Check(generatedMarkup.Contains("Command=\"{Binding MoreCommand}\"", StringComparison.Ordinal),
+                "The approved proposal did not bind the RepeatButton command.");
+            Check(generatedMarkup.Contains("CommandParameter=\"more\"", StringComparison.Ordinal),
+                "The approved proposal did not preserve the RepeatButton command parameter.");
             Check(generatedMarkup.Contains("Command=\"{Binding SaveCommand}\"", StringComparison.Ordinal),
                 "The approved proposal did not bind the MenuItem command.");
             Check(generatedMarkup.Contains("CommandParameter=\"menu-save\"", StringComparison.Ordinal),
@@ -270,6 +276,8 @@ internal static class Program
                 "The generated ViewModel did not include the parameterized CheckBox command.");
             Check(generatedViewModel.Contains("private void PinnedToggleButton(string? commandParameter)", StringComparison.Ordinal),
                 "The generated ViewModel did not include the parameterized ToggleButton command.");
+            Check(generatedViewModel.Contains("private void More(string? commandParameter)", StringComparison.Ordinal),
+                "The generated ViewModel did not include the parameterized RepeatButton command.");
             Check(workbench.Editor.Text == generatedMarkup, "Apply did not synchronize the open AXAML document.");
             Check(!workbench.WorkspaceFileChangeService.CanRedo, "The applied proposal unexpectedly has redo history.");
 

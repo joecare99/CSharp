@@ -34,7 +34,8 @@ including AutoCompleteBox text, ColorPicker color, TabControl selected-index and
 MenuItem command bindings. A named ToggleButton with a literal checked state
 and command parameter is checked for its TwoWay state binding, generated
 parameterized command and initial ViewModel value. The smoke checks editor/file
-synchronization and workspace undo/redo, and builds the generated project against
+synchronization and workspace undo/redo. It also checks a named RepeatButton's
+generated command and literal parameter, and builds the generated project against
 Avalonia and the ColorPicker package. The restored C# 14/Toolkit 8.4.2 fixture
 also verifies public partial observable properties and their initial values.
 The Workbench and standalone designer probe the target project's actual Roslyn
