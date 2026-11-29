@@ -1,23 +1,24 @@
 # Workbench MVVM smoke test
 
 Run from the repository root in an interactive desktop session. The wrapper
-sets `HostArtifactRoot` before MSBuild evaluates the solution and referenced
-projects, so every project in the graph uses the host-specific artifact tree:
+sets output and intermediate roots before MSBuild evaluates the solution and
+referenced projects, so every project in the graph uses host-specific paths:
 
 ```powershell
-$root = Join-Path (Get-Location).Path ("artifacts\workbench-mvvm-windows-" + [guid]::NewGuid().ToString("N"))
+$root = Join-Path (Get-Location).Path ("..\..\Temp\workbench-mvvm-windows-" + [guid]::NewGuid().ToString("N"))
 .\tools\build\dotnet-isolated.ps1 run --project tools\WorkbenchMvvmSmoke\WorkbenchMvvmSmoke.csproj "-p:HostArtifactRoot=$root"
 ```
 
 On WSL/Linux, run the matching wrapper:
 
 ```bash
-root="$(pwd)/artifacts/workbench-mvvm-linux-$(date +%s%N)"
+root="$(pwd)/../../Temp/workbench-mvvm-linux-$(date +%s%N)"
 bash tools/build/dotnet-isolated.sh run --project tools/WorkbenchMvvmSmoke/WorkbenchMvvmSmoke.csproj "-p:HostArtifactRoot=$root"
 ```
 
-By default, artifacts are written beneath the shared workspace's
-`artifacts/windows` or `artifacts/linux` directory, respectively. The scripts
+By default, outputs and intermediates are written beneath `CSharp/bin/windows`
+and `CSharp/obj.net/windows` on Windows, or `CSharp/bin/linux` and
+`CSharp/obj.net/linux` on Linux. The scripts
 also support a caller-selected `HostArtifactRoot` through
 `-p:HostArtifactRoot=<absolute-path>` on the wrapper. Existing
 `UpDir`-based invocations remain supported. If the Linux SDK is installed in a
@@ -309,7 +310,7 @@ To run this fixture from the physical repository root, with a unique root
 chosen *before* graph evaluation (restore and build use the same root):
 
 ```powershell
-$root = Join-Path (Get-Location).Path ("artifacts\binding-import-win-" + [guid]::NewGuid().ToString("N"))
+$root = Join-Path (Get-Location).Path ("..\..\Temp\binding-import-win-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force "$root\temp" | Out-Null
 $env:TEMP = "$root\temp"; $env:TMP = $env:TEMP
 $env:MSBUILDDISABLENODEREUSE = '1'; $env:DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER = '1'
@@ -320,7 +321,7 @@ dotnet "$root\bin\WorkbenchMvvmSmoke\Debug\net10.0\WorkbenchMvvmSmoke.dll" --imp
 ```
 
 ```bash
-root="$PWD/artifacts/binding-import-linux-$(date +%s%N)"
+root="$PWD/../../Temp/binding-import-linux-$(date +%s%N)"
 mkdir -p "$root/temp"
 export TMPDIR="$root/temp" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1
 p="$PWD/tools/build/IsolatedArtifacts.props"
