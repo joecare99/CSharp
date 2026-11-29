@@ -1603,6 +1603,12 @@ public sealed class AxamlPreviewControl : ContentControl
             FontStyle = HasValidLiteralValue(node, "FontStyle") ? ParseFontStyle(node) : FontStyle.Normal,
             FontWeight = HasValidLiteralValue(node, "FontWeight") ? ParseFontWeight(node) : FontWeight.Normal,
             LineHeight = HasValidLiteralValue(node, "LineHeight") ? ParseLineHeight(node) : double.NaN,
+            LetterSpacing = !node.HasUnsafeLetterSpacingSource
+                && node.Properties.TryGetValue("LetterSpacing", out string? letterSpacing)
+                && AxamlPropertyValueValidator.Validate(node.TypeName, "LetterSpacing", letterSpacing) is null
+                && HasValidLiteralValue(node, "LetterSpacing")
+                ? ParseDouble(node, "LetterSpacing", 0)
+                : 0,
             LineSpacing = !node.HasUnsafeLineSpacingSource
                 && node.Properties.TryGetValue("LineSpacing", out string? lineSpacing)
                 && AxamlPropertyValueValidator.Validate(node.TypeName, "LineSpacing", lineSpacing) is null
