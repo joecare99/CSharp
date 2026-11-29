@@ -2407,17 +2407,25 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
             Assert.AreEqual(sourcePath, location.Path);
             Assert.IsNull(await service.FindDefinitionAsync(draft, sourcePath, position, ambiguous));
             Assert.IsNull(await service.GetQuickInfoAsync(draft, sourcePath, position, ambiguous));
+            Assert.AreEqual(0, (await service.GetCompletionItemsAsync(draft, sourcePath, position, ambiguous)).Count);
             Assert.AreEqual(savedSource, await File.ReadAllTextAsync(sourcePath));
 
             using CancellationTokenSource canceled = new();
             canceled.Cancel();
+            string outsidePath = Path.Combine(Path.GetDirectoryName(root)!, "outside", "Source.cs");
+            Assert.AreEqual(0, (await service.GetCompletionsAsync(draft, outsidePath, position, single)).Count);
+            OperationCanceledException ambiguousCompletion = await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+                service.GetCompletionItemsAsync(draft, sourcePath, position, ambiguous, canceled.Token));
+            Assert.AreEqual(canceled.Token, ambiguousCompletion.CancellationToken);
+            OperationCanceledException outsideCompletion = await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+                service.GetCompletionsAsync(draft, outsidePath, position, single, canceled.Token));
+            Assert.AreEqual(canceled.Token, outsideCompletion.CancellationToken);
             await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
                 service.FindDefinitionAsync(draft, sourcePath, position, ambiguous, canceled.Token));
             await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
                 service.GetQuickInfoAsync(draft, sourcePath, position, ambiguous, canceled.Token));
             await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
-                service.GetQuickInfoAsync(draft, Path.Combine(Path.GetDirectoryName(root)!, "outside", "Source.cs"),
-                    position, single, canceled.Token));
+                service.GetQuickInfoAsync(draft, outsidePath, position, single, canceled.Token));
             SemaphoreSlim gate = (SemaphoreSlim)typeof(CSharpSyntaxDiagnosticService)
                 .GetField("_workspaceGate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(service)!;
@@ -2436,7 +2444,23 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
             {
                 gate.Release();
             }
+            using CancellationTokenSource completionWaiting = new();
+            await gate.WaitAsync();
+            try
+            {
+                Task<IReadOnlyList<CSharpCompletionSuggestion>> pending =
+                    service.GetCompletionItemsAsync(draft, sourcePath, position, single, completionWaiting.Token);
+                Assert.IsFalse(pending.IsCompleted);
+                completionWaiting.Cancel();
+                OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
+                Assert.AreEqual(completionWaiting.Token, exception.CancellationToken);
+            }
+            finally
+            {
+                gate.Release();
+            }
             Assert.IsNotNull(await service.FindDefinitionAsync(draft, sourcePath, position, single));
+            Assert.AreEqual(savedSource, await File.ReadAllTextAsync(sourcePath));
         }
         finally
         {

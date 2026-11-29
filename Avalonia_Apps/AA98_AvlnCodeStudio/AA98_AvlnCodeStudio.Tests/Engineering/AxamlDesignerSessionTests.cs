@@ -339,6 +339,70 @@ public sealed class AxamlDesignerSessionTests
     }
 
     [TestMethod]
+    public void RepeatButton_GridPlacementAndMovesPreserveHistory()
+    {
+        const string original = "<av:Grid xmlns:av='https://github.com/avaloniaui' RowDefinitions='*,*' ColumnDefinitions='*,*' />";
+        AxamlDesignerSession session = new();
+        session.Load(original);
+        session.SelectNode(session.Root);
+        Assert.IsTrue(session.AddChildControl("RepeatButton"));
+        string inserted = session.Markup;
+        session.SelectNode(session.Root!.Children.Single());
+        Assert.IsTrue(session.MoveSelectedGridControl(0, 1));
+        string moved = session.Markup;
+        StringAssert.Contains(moved, "av:Grid.Column=\"1\"");
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(inserted, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.AreEqual(moved, session.Markup);
+        session.SelectProperty("Grid.Row");
+        Assert.IsTrue(session.ApplySelectedValue("1"));
+        StringAssert.Contains(session.Markup, "av:Grid.Row=\"1\"");
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(moved, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.AreEqual("1", session.SelectedNode!.Properties["Grid.Row"]);
+    }
+
+    [TestMethod]
+    public void RepeatButton_CanvasPlacementPreservesHistory()
+    {
+        AxamlDesignerSession session = new();
+        session.Load("<av:Canvas xmlns:av='https://github.com/avaloniaui' />");
+        session.SelectNode(session.Root);
+        Assert.IsTrue(session.AddChildControl("RepeatButton"));
+        string inserted = session.Markup;
+        session.SelectNode(session.Root!.Children.Single());
+        session.SelectProperty("Canvas.Left");
+        Assert.IsTrue(session.ApplySelectedValue("42.5"));
+        string moved = session.Markup;
+        StringAssert.Contains(moved, "av:Canvas.Left=\"42.5\"");
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(inserted, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.AreEqual(moved, session.Markup);
+    }
+
+    [TestMethod]
+    public void RepeatButton_DockPlacementPreservesHistory()
+    {
+        AxamlDesignerSession session = new();
+        session.Load("<av:DockPanel xmlns:av='https://github.com/avaloniaui' LastChildFill='False' />");
+        session.SelectNode(session.Root);
+        Assert.IsTrue(session.AddChildControl("RepeatButton", AxamlDockPanelPlacement.Top));
+        string inserted = session.Markup;
+        session.SelectNode(session.Root!.Children.Single());
+        session.SelectProperty("DockPanel.Dock");
+        Assert.IsTrue(session.ApplySelectedValue("Right"));
+        string moved = session.Markup;
+        StringAssert.Contains(moved, "av:DockPanel.Dock=\"Right\"");
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(inserted, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.AreEqual(moved, session.Markup);
+    }
+
+    [TestMethod]
     public void AddChildControl_CanvasPositionsChildrenAndSupportsUndoRedo()
     {
         AxamlDesignerSession session = new();

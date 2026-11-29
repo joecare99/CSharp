@@ -1051,6 +1051,62 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void RepeatButton_PlacementRejectsStaleChildTags()
+    {
+        AxamlPreviewService service = new();
+        foreach ((string original, string changed, string property, string value) in new[]
+        {
+            ("<Grid RowDefinitions='*,*'><RepeatButton /></Grid>", "<Grid RowDefinitions='*,*'><RepeatButton Width='20' /></Grid>", "Grid.Row", "1"),
+            ("<Canvas><RepeatButton /></Canvas>", "<Canvas><RepeatButton Width='20' /></Canvas>", "Canvas.Left", "1"),
+            ("<DockPanel><RepeatButton /></DockPanel>", "<DockPanel><RepeatButton Width='20' /></DockPanel>", "DockPanel.Dock", "Top"),
+        })
+        {
+            AxamlPreviewNode child = service.Parse(original).Children.Single();
+            Assert.ThrowsExactly<InvalidDataException>(() => service.UpdateAttribute(changed, child, property, value), property);
+        }
+    }
+
+    [TestMethod]
+    public void RepeatButton_PlacementRejectsNewPropertyElements()
+    {
+        AxamlPreviewService service = new();
+        foreach ((string original, string changed, string property, string value) in new[]
+        {
+            ("<Grid RowDefinitions='*,*'><RepeatButton></RepeatButton></Grid>", "<Grid RowDefinitions='*,*'><RepeatButton><Grid.Row>0</Grid.Row></RepeatButton></Grid>", "Grid.Row", "1"),
+            ("<Canvas><RepeatButton></RepeatButton></Canvas>", "<Canvas><RepeatButton><Canvas.Left>0</Canvas.Left></RepeatButton></Canvas>", "Canvas.Left", "1"),
+            ("<DockPanel><RepeatButton></RepeatButton></DockPanel>", "<DockPanel><RepeatButton><DockPanel.Dock>Left</DockPanel.Dock></RepeatButton></DockPanel>", "DockPanel.Dock", "Top"),
+        })
+        {
+            AxamlPreviewNode child = service.Parse(original).Children.Single();
+            Assert.ThrowsExactly<InvalidOperationException>(() => service.UpdateAttribute(changed, child, property, value), property);
+        }
+    }
+
+    [TestMethod]
+    public void RepeatButton_RejectsAmbiguousAndStalePropertyEdits()
+    {
+        AxamlPreviewService service = new();
+        AxamlPreviewNode node = service.Parse("<RepeatButton Content='{Binding Caption}' />");
+        Assert.IsTrue(node.IsSupported);
+        Assert.IsFalse(service.CanEditProperty(node, "Content"));
+        Assert.IsFalse(service.CanEditProperty(service.Parse("<RepeatButton Width='{Binding Width}' />"), "Width"));
+        node = service.Parse("<RepeatButton><TextBlock /></RepeatButton>");
+        Assert.IsFalse(service.CanEditProperty(node, "Content"));
+        node = service.Parse("<RepeatButton xmlns:e='urn:other' Content='Safe' e:Content='Other' Width='20' e:Width='30' />");
+        Assert.IsFalse(service.CanEditProperty(node, "Content"));
+        Assert.IsFalse(service.CanEditProperty(node, "Width"));
+        Assert.IsNull(node.Text);
+        Assert.IsFalse(node.RenderProperties.ContainsKey("Width"));
+        node = service.Parse("<RepeatButton Content='Before'></RepeatButton>");
+        Assert.ThrowsExactly<InvalidDataException>(() => service.UpdateAttribute(
+            "<RepeatButton Content='Before'><RepeatButton.Content>Other</RepeatButton.Content></RepeatButton>",
+            node, "Content", "After"));
+        Assert.ThrowsExactly<InvalidDataException>(() => service.UpdateAttribute(
+            "<RepeatButton Content='Before'><RepeatButton.Width>30</RepeatButton.Width></RepeatButton>",
+            node, "Width", "42"));
+    }
+
+    [TestMethod]
     public void ToggleButton_ValidatesLiteralStateAndKeepsBindingsReadOnly()
     {
         AxamlPreviewService service = new();

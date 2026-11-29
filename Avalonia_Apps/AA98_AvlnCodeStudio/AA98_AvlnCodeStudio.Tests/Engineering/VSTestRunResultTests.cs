@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,6 +42,73 @@ public sealed class VSTestRunResultTests
 
         InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => handler.GetResult());
         StringAssert.Contains(error.Message, "different adapter case");
+    }
+
+    [TestMethod]
+    public void ResultWithCaseVariantSource_UsesPlatformPathIdentity()
+    {
+        Guid id = Guid.NewGuid();
+        string source = typeof(VSTestRunResultTests).Assembly.Location;
+        TestCase selected = new("Example.Theory", new Uri("executor://example"), source) { Id = id };
+        TestCase returned = new("Example.Theory", new Uri("executor://example"), source.ToUpperInvariant()) { Id = id };
+        VSTestDiscoveryService.RunHandler handler = new(selected);
+        Complete(handler, new TestResult(returned) { Outcome = TestOutcome.Passed });
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.AreEqual(TestRunOutcome.Passed, handler.GetResult().Outcome);
+        }
+        else
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => handler.GetResult());
+        }
+    }
+
+    [TestMethod]
+    public void ResultWithCaseVariantMissingSource_IsRejected()
+    {
+        Guid id = Guid.NewGuid();
+        string source = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.dll");
+        TestCase selected = new("Example.Theory", new Uri("executor://example"), source) { Id = id };
+        TestCase returned = new("Example.Theory", new Uri("executor://example"), source.ToUpperInvariant()) { Id = id };
+        VSTestDiscoveryService.RunHandler handler = new(selected);
+        Complete(handler, new TestResult(returned) { Outcome = TestOutcome.Passed });
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => handler.GetResult());
+    }
+
+    [TestMethod]
+    public void ResultWithDistinctCaseVariantFiles_IsRejected()
+    {
+        string? root = Environment.GetEnvironmentVariable("AA98_CASE_SENSITIVE_TEST_ROOT");
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(root))
+        {
+            Assert.Inconclusive("Requires a Windows-accessible case-sensitive test directory.");
+        }
+
+        string directory = Path.Combine(root!, $"VSTestIdentity_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string source = Path.Combine(directory, "sample.dll");
+            string otherSource = Path.Combine(directory, "SAMPLE.dll");
+            File.WriteAllText(source, "first");
+            using (new FileStream(otherSource, FileMode.CreateNew, FileAccess.Write))
+            {
+            }
+
+            Guid id = Guid.NewGuid();
+            TestCase selected = new("Example.Theory", new Uri("executor://example"), source) { Id = id };
+            TestCase returned = new("Example.Theory", new Uri("executor://example"), otherSource) { Id = id };
+            VSTestDiscoveryService.RunHandler handler = new(selected);
+            Complete(handler, new TestResult(returned) { Outcome = TestOutcome.Passed });
+
+            Assert.ThrowsExactly<InvalidOperationException>(() => handler.GetResult());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [TestMethod]

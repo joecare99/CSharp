@@ -64,6 +64,33 @@ public sealed class VSTestIdentityAdapterIntegrationTests
             Assert.AreEqual(TestRunOutcome.Passed, passed.Outcome);
             Assert.AreEqual(selected.Id, passed.Cases.Single().TestId);
 
+            DiscoveredTestCase caseVariantSelection = selected with { Source = selected.Source.ToUpperInvariant() };
+            if (OperatingSystem.IsWindows())
+            {
+                TestRunSummary rediscovered = await service.RunCaseAsync(assembly, output, caseVariantSelection);
+                Assert.AreEqual(TestRunOutcome.Passed, rediscovered.Outcome);
+            }
+            else
+            {
+                InvalidOperationException rediscoveryError = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                    () => service.RunCaseAsync(assembly, output, caseVariantSelection));
+                StringAssert.Contains(rediscoveryError.Message, "missing or ambiguous");
+            }
+
+            await File.WriteAllTextAsync(mode, "source-case");
+            if (OperatingSystem.IsWindows())
+            {
+                TestRunSummary caseVariant = await service.RunCaseAsync(assembly, output, selected);
+                Assert.AreEqual(TestRunOutcome.Passed, caseVariant.Outcome);
+                Assert.AreEqual(selected.Id, caseVariant.Cases.Single().TestId);
+            }
+            else
+            {
+                InvalidOperationException caseError = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                    () => service.RunCaseAsync(assembly, output, selected));
+                StringAssert.Contains(caseError.Message, "different adapter case");
+            }
+
             await File.WriteAllTextAsync(trace, "");
             await File.WriteAllTextAsync(mode, "different-name");
             InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
@@ -120,9 +147,12 @@ public sealed class VSTestIdentityAdapterIntegrationTests
                 foreach (TestCase test in tests)
                 {
                     string directory = Path.GetDirectoryName(test.Source);
-                    TestCase resultCase = File.ReadAllText(Path.Combine(directory, "mode.txt")) == "different-name"
+                    string mode = File.ReadAllText(Path.Combine(directory, "mode.txt"));
+                    TestCase resultCase = mode == "different-name"
                         ? new TestCase("Identity.Other", test.ExecutorUri, test.Source) { Id = test.Id }
-                        : test;
+                        : mode == "source-case"
+                            ? new TestCase(test.FullyQualifiedName, test.ExecutorUri, test.Source.ToUpperInvariant()) { Id = test.Id }
+                            : test;
                     File.AppendAllText(Path.Combine(directory, "trace.txt"), test.FullyQualifiedName + "|" + resultCase.FullyQualifiedName + "|" + resultCase.Id);
                     handle.RecordResult(new TestResult(resultCase) { Outcome = TestOutcome.Passed });
                 }

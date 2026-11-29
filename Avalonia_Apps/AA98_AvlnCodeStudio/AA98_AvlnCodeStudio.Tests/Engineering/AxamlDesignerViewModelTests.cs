@@ -427,6 +427,46 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public async Task RepeatButton_PaletteAndLiteralEditsPreserveSourceAndUndoRedo()
+    {
+        const string original = "<av:StackPanel xmlns:av='https://github.com/avaloniaui'><!--keep--></av:StackPanel>";
+        AxamlDesignerViewModel viewModel = new();
+        string? markup = null;
+        viewModel.MarkupChanged += (_, e) => markup = e.Markup;
+        viewModel.LoadMarkup(original);
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+        viewModel.AddRepeatButtonCommand.Execute(null);
+        string inserted = markup!;
+        StringAssert.Contains(inserted, "<!--keep-->");
+        StringAssert.Contains(inserted, "<av:RepeatButton />");
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(original, markup);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual(inserted, markup);
+
+        viewModel.SelectedNode = viewModel.PreviewRoot!.Children.Single();
+        var width = viewModel.PropertyProvider.Properties.Single(static property => property.Name == "Width");
+        Assert.IsFalse(width.TrySetValue("Infinity"));
+        Assert.IsFalse(width.TrySetValue("-1"));
+        Assert.IsTrue(width.TrySetValue("42.5"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        StringAssert.Contains(markup, "Width=\"42.5\"");
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(inserted, markup);
+        viewModel.RedoCommand.Execute(null);
+        StringAssert.Contains(markup, "Width=\"42.5\"");
+        string resized = markup!;
+        var content = viewModel.PropertyProvider.Properties.Single(static property => property.Name == "Content");
+        Assert.IsTrue(content.TrySetValue("More & more"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        StringAssert.Contains(markup, "Content=\"More &amp; more\"");
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(resized, markup);
+        viewModel.RedoCommand.Execute(null);
+        StringAssert.Contains(markup, "Content=\"More &amp; more\"");
+    }
+
+    [TestMethod]
     public async Task ToggleButton_PaletteAndPropertiesPreserveSourceAndUndoRedo()
     {
         const string original = "<av:StackPanel xmlns:av='https://github.com/avaloniaui'><!--keep--></av:StackPanel>";

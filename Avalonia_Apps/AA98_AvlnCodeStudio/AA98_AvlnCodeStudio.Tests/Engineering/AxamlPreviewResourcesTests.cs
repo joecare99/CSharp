@@ -770,6 +770,24 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
+    public void RepeatButtonPreview_IsInertAndDisplaysLiteralContent()
+    {
+        AxamlPreviewNode root = new AxamlPreviewService().Parse(
+            "<StackPanel><RepeatButton Content='More' Width='42' Command='{Binding Execute}' /></StackPanel>");
+        AxamlPreviewControl preview = new() { PreviewNode = root };
+        RepeatButton button = preview.GetLogicalDescendants().OfType<RepeatButton>().Single();
+        Assert.AreEqual("More", button.Content);
+        Assert.AreEqual(42d, button.Width);
+        Assert.IsFalse(button.IsEnabled);
+        Assert.IsNull(button.Command);
+        root = new AxamlPreviewService().Parse("<RepeatButton Width='-1' Height='Infinity' />");
+        preview = new AxamlPreviewControl { PreviewNode = root };
+        button = preview.GetLogicalDescendants().OfType<RepeatButton>().Single();
+        Assert.IsTrue(double.IsNaN(button.Width));
+        Assert.IsTrue(double.IsNaN(button.Height));
+    }
+
+    [TestMethod]
     public void ToggleButtonPreview_DisplaysLiteralStateWithoutExecutingBindings()
     {
         AxamlPreviewNode root = new AxamlPreviewService().Parse(
