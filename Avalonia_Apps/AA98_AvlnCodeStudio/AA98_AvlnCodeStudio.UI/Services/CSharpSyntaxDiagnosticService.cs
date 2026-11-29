@@ -161,6 +161,7 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
             throw new ArgumentOutOfRangeException(nameof(position));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         string normalizedFilePath = Path.GetFullPath(filePath);
         var candidates = workspace.Projects
             .Select(project => new

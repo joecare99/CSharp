@@ -32,6 +32,9 @@ settings; no project or source files are saved.
 The workbench discards a result if the workspace, selected framework, editor,
 caret, source text, or open-document snapshots change while it is computed.
 Requests support cancellation, including while waiting for the workspace gate.
+Completion also honors an already-canceled request before returning an empty
+result for an unknown or ambiguously owned file. Without cancellation, those
+cases still return no suggestions; open buffers are not saved.
 
 The focused net10 tests cover ambiguous ownership, cancellation, unsaved
 cross-file snapshots, framework selection and stale workbench results. They
