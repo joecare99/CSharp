@@ -1,4 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project>
+  <Import Project="..\Solution.props" />
+  <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.props" />
 
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -21,4 +23,5 @@
     <ProjectReference Include="..\RenderImage.Base\RenderImage.Base.csproj" />
     <ProjectReference Include="..\Libraries\MathLibrary\MathLibrary.csproj" />
   </ItemGroup>
+  <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.targets" />
 </Project>
