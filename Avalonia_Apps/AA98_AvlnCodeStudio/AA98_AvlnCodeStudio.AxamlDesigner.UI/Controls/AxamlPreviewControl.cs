@@ -355,6 +355,11 @@ public sealed class AxamlPreviewControl : ContentControl
             }, node),
             "Rectangle" => BuildShape(new Rectangle(), node),
             "RadioButton" => BuildRadioButton(node),
+            "RepeatButton" => ApplyTemplatedControlAppearance(new RepeatButton
+            {
+                Content = node.Text ?? "RepeatButton",
+                IsEnabled = false,
+            }, node),
             "ToggleButton" => ApplyTemplatedControlAppearance(new ToggleButton
             {
                 Content = node.Text ?? "ToggleButton",
@@ -493,12 +498,14 @@ public sealed class AxamlPreviewControl : ContentControl
             content.IsVisible = ParseBoolean(node, "IsVisible") ?? true;
         }
 
-        if (ParseOptionalDouble(node, "Width") is double width)
+        if ((node.TypeName != "RepeatButton" || HasValidLiteralValue(node, "Width"))
+            && ParseOptionalDouble(node, "Width") is double width)
         {
             content.Width = width;
         }
 
-        if (ParseOptionalDouble(node, "Height") is double height)
+        if ((node.TypeName != "RepeatButton" || HasValidLiteralValue(node, "Height"))
+            && ParseOptionalDouble(node, "Height") is double height)
         {
             content.Height = height;
         }

@@ -960,6 +960,12 @@ public partial class AxamlDesignerViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void AddRepeatButton()
+    {
+        AddChildControl("RepeatButton");
+    }
+
+    [RelayCommand]
     private void AddSlider()
     {
         AddChildControl("Slider");

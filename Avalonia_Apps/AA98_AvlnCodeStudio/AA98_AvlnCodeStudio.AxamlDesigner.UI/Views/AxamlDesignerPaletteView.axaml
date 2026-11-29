@@ -102,6 +102,7 @@
             <Button Content="ComboBox" Command="{Binding AddComboBoxCommand}" />
             <Button Content="Numeric" Command="{Binding AddNumericUpDownCommand}" />
             <Button Content="RadioButton" Command="{Binding AddRadioButtonCommand}" />
+            <Button Content="RepeatButton" Command="{Binding AddRepeatButtonCommand}" />
             <Button Content="Slider" Command="{Binding AddSliderCommand}" />
             <Button Content="ToggleButton" Command="{Binding AddToggleButtonCommand}" />
             <Button Content="Toggle" Command="{Binding AddToggleSwitchCommand}" />
