@@ -236,7 +236,7 @@ internal static partial class Program
                 + "<TabControl SelectedIndex=\"1\" Width=\"118\"><TabItem Header=\"General\"><TextBlock Text=\"Profile\" /></TabItem><TabItem Header=\"Advanced\" /></TabControl>"
                 + "<TabControl SelectedIndex=\"-2\" Width=\"119\"><TabItem Header=\"Invalid\" /></TabControl>"
                 + "<TabControl SelectedIndex=\"{Binding ActiveTab}\" Width=\"120\"><TabItem Header=\"Bound\" /></TabControl>"
-                + "<Menu Width=\"121\"><MenuItem Header=\"File\" Icon=\"F\" ToggleType=\"CheckBox\" IsChecked=\"True\" IsSubMenuOpen=\"True\" StaysOpenOnClick=\"True\"><MenuItem Header=\"Open\" InputGesture=\"Ctrl+O\" HotKey=\"Ctrl+H\" ToggleType=\"Radio\" GroupName=\"EditorMode\" IsChecked=\"True\" /><Separator /><MenuItem Header=\"Exit\" HotKey=\"Ctrl+Q\" Command=\"{Binding ExitCommand}\" CommandParameter=\"File\" /></MenuItem></Menu>"
+                + "<Menu Width=\"121\"><MenuItem Header=\"File\" Icon=\"F\" ToggleType=\"CheckBox\" IsChecked=\"True\" IsSubMenuOpen=\"True\" StaysOpenOnClick=\"True\"><MenuItem Header=\"Open\" InputGesture=\"Ctrl+O\" HotKey=\"Ctrl+H\" ToggleType=\"Radio\" GroupName=\"EditorMode\" IsChecked=\"True\" /><Separator Background=\"#FF123456\" BorderBrush=\"Blue\" BorderThickness=\"1,2,3,4\" CornerRadius=\"4,2,4,2\" /><MenuItem Header=\"Exit\" HotKey=\"Ctrl+Q\" Command=\"{Binding ExitCommand}\" CommandParameter=\"File\" /></MenuItem></Menu>"
                 + "<Menu Width=\"122\"><MenuItem Header=\"Invalid\" Icon=\"{Binding FileIcon}\" InputGesture=\"NotAKey\" HotKey=\"{Binding SaveHotKey}\" ToggleType=\"Unknown\" GroupName=\"{Binding MenuGroup}\" IsChecked=\"sometimes\" IsSubMenuOpen=\"{Binding Open}\" StaysOpenOnClick=\"{Binding StayOpen}\" Command=\"{Binding InvalidCommand}\" CommandParameter=\"{Binding FileName}\" /></Menu>"
                 + "<Button Content=\"Context trigger\" Width=\"123\"><Button.ContextMenu><ContextMenu><MenuItem Header=\"Copy\" InputGesture=\"Ctrl+C\" /><Separator /></ContextMenu></Button.ContextMenu></Button>"
                 + "<TextBox Text=\"Context target\" Width=\"124\"><TextBox.ContextMenu><ContextMenu><MenuItem Header=\"Paste\" /></ContextMenu></TextBox.ContextMenu></TextBox>"
@@ -2767,7 +2767,13 @@ internal static partial class Program
                 IsChecked: true,
                 Command: null,
             }
-            && fileMenuItem.Items[1] is Separator
+            && fileMenuItem.Items[1] is Separator fileSeparator
+            && fileSeparator.Background is ISolidColorBrush separatorBackground
+            && separatorBackground.Color == Color.Parse("#FF123456")
+            && fileSeparator.BorderBrush is ISolidColorBrush separatorBorderBrush
+            && separatorBorderBrush.Color == Colors.Blue
+            && fileSeparator.BorderThickness == new Thickness(1, 2, 3, 4)
+            && fileSeparator.CornerRadius == new CornerRadius(4, 2, 4, 2)
             && fileMenuItem.Items[2] is MenuItem
             {
                 Header: "Exit",
