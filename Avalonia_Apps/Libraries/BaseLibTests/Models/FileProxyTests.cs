@@ -203,9 +203,15 @@ public sealed class FileProxyTests
         var sPath = Path.Combine(_sTestDirectory, "access-control.txt");
         File.WriteAllText(sPath, "content");
 
-        var fileSecurity = _fileProxy.GetAccessControl(sPath);
-
-        Assert.IsNotNull(fileSecurity);
+        if (OperatingSystem.IsWindows())
+        {
+            var fileSecurity = _fileProxy.GetAccessControl(sPath);
+            Assert.IsNotNull(fileSecurity);
+        }
+        else
+        {
+            Assert.ThrowsExactly<PlatformNotSupportedException>(() => _fileProxy.GetAccessControl(sPath));
+        }
     }
 
     [TestMethod]
