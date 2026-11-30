@@ -24,6 +24,11 @@ public sealed class DotNetTestExecutionService : ITestExecutionService
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (request.CollectCoverage)
+        {
+            throw new NotSupportedException("Code coverage collection is not supported by this test execution service.");
+        }
+
         if (string.IsNullOrWhiteSpace(request.ProjectPath))
         {
             throw new ArgumentException("A solution or project path is required.", nameof(request));

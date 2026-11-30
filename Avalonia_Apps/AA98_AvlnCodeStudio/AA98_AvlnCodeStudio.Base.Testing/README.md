@@ -1,5 +1,9 @@
 # Test discovery
 
+`DotNetTestExecutionService` does not collect coverage. A request with
+`CollectCoverage` enabled fails explicitly before starting `dotnet test` rather
+than reporting a successful run without coverage data.
+
 ## Workbench discovery context
 
 The current Workbench exposes discovery through `DiscoverAdapterTestsCommand`
