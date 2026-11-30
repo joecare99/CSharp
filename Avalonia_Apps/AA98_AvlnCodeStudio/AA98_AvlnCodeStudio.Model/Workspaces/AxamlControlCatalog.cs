@@ -59,7 +59,7 @@ public static class AxamlControlCatalog
         Create("DatePicker", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "DayFormat", "DayVisible", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MaxYear", "MinHeight", "MinWidth", "MinYear", "MonthFormat", "MonthVisible", "Opacity", "Padding", "SelectedDate", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width", "YearFormat", "YearVisible"],
             [new("SelectedDate", "DateTimeOffset?", IsCommand: false, DefaultBindingMode: AxamlBindingMode.TwoWay)], supportsMvvmGeneration: true),
         Create("DockPanel", ["ClipToBounds", "FlowDirection", "Height", "HorizontalAlignment", "HorizontalSpacing", "IsVisible", "LastChildFill", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "UseLayoutRounding", "VerticalAlignment", "VerticalSpacing", "Width"], maximumChildren: int.MaxValue, allowsAppendingChildren: true, allowsSafeChildRemoval: true),
-        Create("Ellipse", ["ClipToBounds", "Fill", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Stroke", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
+        Create("Ellipse", ["ClipToBounds", "Fill", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Stroke", "StrokeDashArray", "StrokeDashOffset", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
         Create("Expander", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Header", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsExpanded", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Padding", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"], maximumChildren: 1, allowsSafeChildRemoval: true),
         Create("Grid", ["ClipToBounds", "ColumnSpacing", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "RowSpacing", "ShowGridLines", "UseLayoutRounding", "VerticalAlignment", "Width"], maximumChildren: int.MaxValue),
         Create("GroupBox", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Header", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Padding", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"], maximumChildren: 1, allowsSafeChildRemoval: true),
@@ -70,7 +70,7 @@ public static class AxamlControlCatalog
             allowedChildTypes: ["Label", "TextBlock"],
             allowsSafeChildRemoval: true),
         Create("Label", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "Content", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsVisible", "LineHeight", "Margin", "MaxHeight", "MaxLines", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Padding", "TextAlignment", "TextTrimming", "TextWrapping", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"]),
-        Create("Line", ["ClipToBounds", "EndPoint", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "StartPoint", "Stroke", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
+        Create("Line", ["ClipToBounds", "EndPoint", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "StartPoint", "Stroke", "StrokeDashArray", "StrokeDashOffset", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
         Create("ListBox", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Padding", "SelectedIndex", "UseLayoutRounding", "VerticalAlignment", "Width"],
             maximumChildren: int.MaxValue,
             allowsAppendingChildren: true,
@@ -90,22 +90,23 @@ public static class AxamlControlCatalog
         Create("NumericUpDown", ["AllowSpin", "Background", "BorderBrush", "BorderThickness", "ButtonSpinnerLocation", "ClipToBounds", "ClipValueToMinMax", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "FormatString", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "Increment", "IsVisible", "Margin", "Maximum", "MaxHeight", "MaxWidth", "Minimum", "MinHeight", "MinWidth", "Opacity", "Padding", "ParsingNumberStyle", "PlaceholderForeground", "ShowButtonSpinner", "TextAlignment", "UseLayoutRounding", "Value", "VerticalAlignment", "VerticalContentAlignment", "Width"],
             [new("Value", "decimal?", IsCommand: false, DefaultBindingMode: AxamlBindingMode.TwoWay)], supportsMvvmGeneration: true),
         Create("ProgressBar", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "IsIndeterminate", "IsVisible", "Margin", "Maximum", "MaxHeight", "MaxWidth", "Minimum", "MinHeight", "MinWidth", "Opacity", "Orientation", "Padding", "ProgressTextFormat", "ShowProgressText", "UseLayoutRounding", "Value", "VerticalAlignment", "Width"]),
-        Create("Polygon", ["ClipToBounds", "Fill", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Points", "Stroke", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
-        Create("Polyline", ["ClipToBounds", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Points", "Stroke", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
+        Create("Polygon", ["ClipToBounds", "Fill", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Points", "Stroke", "StrokeDashArray", "StrokeDashOffset", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
+        Create("Polyline", ["ClipToBounds", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Points", "Stroke", "StrokeDashArray", "StrokeDashOffset", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
+        Create("Path", ["ClipToBounds", "Fill", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Stroke", "StrokeDashArray", "StrokeDashOffset", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
         Create("Rectangle", ["ClipToBounds", "Fill", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Stroke", "StrokeThickness", "UseLayoutRounding", "VerticalAlignment", "Width"]),
         Create("RadioButton", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CommandParameter", "Content", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "GroupName", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsChecked", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Padding", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"],
             [new("Command", "ICommand", IsCommand: true), new("IsChecked", "bool?", IsCommand: false, DefaultBindingMode: AxamlBindingMode.TwoWay)], supportsMvvmGeneration: true),
-        Create("RepeatButton", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CommandParameter", "Content", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Padding", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"],
+        Create("RepeatButton", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CommandParameter", "Content", "CornerRadius", "Delay", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "Interval", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Padding", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"],
             [new("Command", "ICommand", IsCommand: true)], supportsMvvmGeneration: true),
         Create("ScrollViewer", ["ClipToBounds", "FlowDirection", "Height", "HorizontalAlignment", "HorizontalScrollBarVisibility", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "UseLayoutRounding", "VerticalAlignment", "VerticalScrollBarVisibility", "Width"], maximumChildren: 1, allowsSafeChildRemoval: true),
-        Create("Separator", ["ClipToBounds", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "UseLayoutRounding", "VerticalAlignment", "Width"]),
+        Create("Separator", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "UseLayoutRounding", "VerticalAlignment", "Width"]),
         Create("Slider", ["Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "IsDirectionReversed", "IsSnapToTickEnabled", "IsVisible", "Margin", "Maximum", "MaxHeight", "MaxWidth", "Minimum", "MinHeight", "MinWidth", "Opacity", "Orientation", "Padding", "TickFrequency", "TickPlacement", "UseLayoutRounding", "Value", "VerticalAlignment", "Width"],
             [new("Value", "double", IsCommand: false, DefaultBindingMode: AxamlBindingMode.TwoWay)], supportsMvvmGeneration: true),
         Create("StackPanel", ["ClipToBounds", "FlowDirection", "Height", "HorizontalAlignment", "IsVisible", "Margin", "MaxHeight", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Orientation", "Spacing", "UseLayoutRounding", "VerticalAlignment", "Width"],
             maximumChildren: int.MaxValue, allowsAppendingChildren: true),
-        Create("TextBlock", ["ClipToBounds", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "IsVisible", "LetterSpacing", "LineHeight", "LineSpacing", "Margin", "MaxHeight", "MaxLines", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Text", "TextAlignment", "TextTrimming", "TextWrapping", "UseLayoutRounding", "VerticalAlignment", "Width"],
+        Create("TextBlock", ["ClipToBounds", "FlowDirection", "FontFamily", "FontSize", "FontStretch", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "IsVisible", "LetterSpacing", "LineHeight", "LineSpacing", "Margin", "MaxHeight", "MaxLines", "MaxWidth", "MinHeight", "MinWidth", "Opacity", "Text", "TextAlignment", "TextDecorations", "TextTrimming", "TextWrapping", "UseLayoutRounding", "VerticalAlignment", "Width"],
             [new("Text", "string", IsCommand: false, DefaultBindingMode: AxamlBindingMode.OneWay)], supportsMvvmGeneration: true),
-        Create("TextBox", ["AcceptsReturn", "AcceptsTab", "Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsReadOnly", "IsVisible", "LineHeight", "Margin", "MaxHeight", "MaxLength", "MaxLines", "MaxWidth", "MinHeight", "MinLines", "MinWidth", "Opacity", "Padding", "PlaceholderForeground", "PlaceholderText", "Text", "TextAlignment", "TextWrapping", "UseFloatingPlaceholder", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"],
+        Create("TextBox", ["AcceptsReturn", "AcceptsTab", "Background", "BorderBrush", "BorderThickness", "ClipToBounds", "CornerRadius", "FlowDirection", "FontFamily", "FontSize", "FontStretch", "FontStyle", "FontWeight", "Foreground", "Height", "HorizontalAlignment", "HorizontalContentAlignment", "IsReadOnly", "IsVisible", "LineHeight", "Margin", "MaxHeight", "MaxLength", "MaxLines", "MaxWidth", "MinHeight", "MinLines", "MinWidth", "Opacity", "Padding", "PlaceholderForeground", "PlaceholderText", "Text", "TextAlignment", "TextWrapping", "UseFloatingPlaceholder", "UseLayoutRounding", "VerticalAlignment", "VerticalContentAlignment", "Width"],
             [new(
                 "Text",
                 "string",
@@ -186,7 +187,7 @@ public static class AxamlControlCatalog
     {
         string[] properties = editableProperties is null
             ? ["IsEnabled"]
-            : [.. editableProperties, "IsEnabled"];
+            : AddSharedFontStretchCapability(editableProperties);
         return new AxamlControlCapability(
             typeName,
             Array.AsReadOnly(properties),
@@ -196,5 +197,32 @@ public static class AxamlControlCatalog
             allowsAppendingChildren,
             Array.AsReadOnly(allowedChildTypes ?? []),
             allowsSafeChildRemoval);
+    }
+
+    private static string[] AddSharedFontStretchCapability(string[] editableProperties)
+    {
+        bool supportsFontProperties =
+            Array.IndexOf(editableProperties, "FontFamily") >= 0
+            && Array.IndexOf(editableProperties, "FontSize") >= 0
+            && Array.IndexOf(editableProperties, "FontStyle") >= 0
+            && Array.IndexOf(editableProperties, "FontWeight") >= 0;
+        bool alreadySupportsFontStretch = Array.IndexOf(editableProperties, "FontStretch") >= 0;
+        if (!supportsFontProperties || alreadySupportsFontStretch)
+        {
+            return [.. editableProperties, "IsEnabled"];
+        }
+
+        List<string> properties = new(editableProperties.Length + 2);
+        foreach (string property in editableProperties)
+        {
+            properties.Add(property);
+            if (property == "FontSize")
+            {
+                properties.Add("FontStretch");
+            }
+        }
+
+        properties.Add("IsEnabled");
+        return [.. properties];
     }
 }

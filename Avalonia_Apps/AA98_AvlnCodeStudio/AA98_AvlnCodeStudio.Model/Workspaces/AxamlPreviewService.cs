@@ -100,13 +100,17 @@ public sealed class AxamlPreviewService
             && GetEditableProperties(node).Contains(propertyName, StringComparer.Ordinal)
             && node.SourceStartOffset >= 0
             && !node.AmbiguousRepeatButtonProperties.Contains(propertyName, StringComparer.Ordinal)
+            && !(propertyName == "StrokeDashArray" && node.HasUnsafeStrokeDashArraySource)
+            && !(propertyName == "StrokeDashOffset" && node.HasUnsafeStrokeDashOffsetSource)
             && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
+            && !(propertyName == "TextDecorations" && node.HasUnsafeTextDecorationsSource)
             && !(propertyName == "TextAlignment" && node.HasUnsafeTextAlignmentSource)
             && !(propertyName == "MaxLines" && node.HasUnsafeMaxLinesSource)
             && !(propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource)
             && !(propertyName == "LetterSpacing" && node.HasUnsafeLetterSpacingSource)
+            && !(propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)
             && !(propertyName == "Orientation" && node.HasUnsafeOrientationSource)
             && (!node.Properties.TryGetValue(propertyName, out string? value)
                 || !IsMarkupExtensionValue(node.TypeName, propertyName, value))
@@ -280,7 +284,7 @@ public sealed class AxamlPreviewService
 
         if (node.TypeName == "RepeatButton"
             || propertyName == "TextAlignment" && node.TypeName is "TextBox" or "TextBlock"
-            || propertyName is "TextTrimming" or "MaxLines" or "LineSpacing" or "LetterSpacing" && node.TypeName == "TextBlock")
+            || propertyName is "TextTrimming" or "TextDecorations" or "MaxLines" or "LineSpacing" or "LetterSpacing" && node.TypeName == "TextBlock")
         {
             AxamlPreviewNode current = Parse(axaml);
             AxamlPreviewNode? FindNode(AxamlPreviewNode candidate) =>
@@ -1878,11 +1882,14 @@ public sealed class AxamlPreviewService
             HasTextPropertyElement = node.HasTextPropertyElement,
             HasUnsafeTextWrappingSource = node.HasUnsafeTextWrappingSource,
             HasUnsafeTextTrimmingSource = node.HasUnsafeTextTrimmingSource,
+            HasUnsafeTextDecorationsSource = node.HasUnsafeTextDecorationsSource,
             HasUnsafeTextAlignmentSource = node.HasUnsafeTextAlignmentSource,
             HasUnsafeMaxLinesSource = node.HasUnsafeMaxLinesSource,
             HasUnsafeLineSpacingSource = node.HasUnsafeLineSpacingSource,
             HasUnsafeLetterSpacingSource = node.HasUnsafeLetterSpacingSource,
+            HasUnsafeFontStretchSource = node.HasUnsafeFontStretchSource,
             HasUnsafeOrientationSource = node.HasUnsafeOrientationSource,
+            HasUnsafePathDataSource = node.HasUnsafePathDataSource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
             CanAppendChildren = false,
@@ -1891,6 +1898,8 @@ public sealed class AxamlPreviewService
             Properties = node.Properties,
             PreviewProperties = node.PreviewProperties,
             PreviewZIndex = node.PreviewZIndex,
+            PreviewTranslation = node.PreviewTranslation,
+            Diagnostic = node.Diagnostic,
             Children = node.Children.Select(DisableSourceEdits).ToArray(),
             RowDefinitions = node.RowDefinitions,
             ColumnDefinitions = node.ColumnDefinitions,
@@ -2226,6 +2235,14 @@ public sealed class AxamlPreviewService
             {
                 continue;
             }
+            else if (typeName == "Path" && childName.EndsWith(".Data", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            else if (typeName == "Canvas" && childName.EndsWith(".RenderTransform", StringComparison.Ordinal))
+            {
+                continue;
+            }
             else if (childName.Contains('.', StringComparison.Ordinal))
             {
                 foreach (XElement propertyChild in child.Elements())
@@ -2312,6 +2329,15 @@ public sealed class AxamlPreviewService
         {
             previewProperties.Remove("TextTrimming");
         }
+        bool unsafeTextDecorations = typeName == "TextBlock"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "TextDecorations" || attribute.Name.LocalName.EndsWith(".TextDecorations", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "TextDecorations"))
+                || element.Elements().Any(static child => child.Name.LocalName.EndsWith(".TextDecorations", StringComparison.Ordinal)));
+        if (unsafeTextDecorations)
+        {
+            previewProperties.Remove("TextDecorations");
+        }
         bool unsafeTextAlignment = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextAlignment" || attribute.Name.LocalName.EndsWith(".TextAlignment", StringComparison.Ordinal))
@@ -2348,6 +2374,16 @@ public sealed class AxamlPreviewService
         {
             previewProperties.Remove("LetterSpacing");
         }
+        bool unsafeFontStretch = capability is not null
+            && capability.EditableProperties.Contains("FontStretch", StringComparer.Ordinal)
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "FontStretch" || attribute.Name.LocalName.EndsWith(".FontStretch", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "FontStretch"))
+                || element.Elements().Any(static child => child.Name.LocalName.EndsWith(".FontStretch", StringComparison.Ordinal)));
+        if (unsafeFontStretch)
+        {
+            previewProperties.Remove("FontStretch");
+        }
         bool unsafeOrientation = typeName is "StackPanel" or "Slider" or "ProgressBar" or "WrapPanel"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "Orientation" || attribute.Name.LocalName.EndsWith(".Orientation", StringComparison.Ordinal))
@@ -2357,6 +2393,13 @@ public sealed class AxamlPreviewService
         {
             previewProperties.Remove("Orientation");
         }
+        bool unsafePathData = typeName == "Path"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "Data" || attribute.Name.LocalName.EndsWith(".Data", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "Data"))
+                || element.Elements().Any(static child => child.Name.LocalName.EndsWith(".Data", StringComparison.Ordinal))
+                || properties.TryGetValue("Data", out string? pathData)
+                    && pathData.TrimStart().StartsWith('{'));
         string? text = GetDisplayText(typeName, properties, element);
         if (typeName == "RepeatButton" && (ambiguousRepeatButtonProperties.Contains("Content", StringComparer.Ordinal) || element.HasElements))
         {
@@ -2368,6 +2411,12 @@ public sealed class AxamlPreviewService
         {
             text = resolvedText;
         }
+        bool hasRenderTransform = HasRenderTransformSource(element);
+        bool hasCanvasTransform = typeName == "Canvas" && HasRenderTransformElement(element);
+        AxamlPreviewTranslation? translation = hasCanvasTransform && TryGetCanvasTranslation(element, out AxamlPreviewTranslation? value)
+            ? value
+            : null;
+        bool hasUnpreviewedTransform = hasRenderTransform && translation is null;
         return new AxamlPreviewNode
         {
             TypeName = typeName,
@@ -2376,7 +2425,10 @@ public sealed class AxamlPreviewService
             ParentSourceStartOffset = parentSourceStartOffset,
             ParentHasSafeGridLayout = parentHasSafeGridLayout,
             Text = text,
-            IsSupported = IsSupportedElement(element, typeName),
+            IsSupported = IsSupportedElement(element, typeName) && !hasUnpreviewedTransform,
+            Diagnostic = hasUnpreviewedTransform
+                ? $"{typeName} RenderTransform is unpreviewed and read-only."
+                : null,
             SourceStartOffset = sourceStartOffset,
             SourceStartTag = sourceStartOffset >= 0
                 ? source[sourceStartOffset..(FindStartTagEnd(source, sourceStartOffset) + 1)]
@@ -2395,11 +2447,22 @@ public sealed class AxamlPreviewService
             HasTextPropertyElement = hasTextPropertyElement,
             HasUnsafeTextWrappingSource = unsafeTextWrapping,
             HasUnsafeTextTrimmingSource = unsafeTextTrimming,
+            HasUnsafeTextDecorationsSource = unsafeTextDecorations,
             HasUnsafeTextAlignmentSource = unsafeTextAlignment,
             HasUnsafeMaxLinesSource = unsafeMaxLines,
             HasUnsafeLineSpacingSource = unsafeLineSpacing,
             HasUnsafeLetterSpacingSource = unsafeLetterSpacing,
+            HasUnsafeFontStretchSource = unsafeFontStretch,
             HasUnsafeOrientationSource = unsafeOrientation,
+            HasUnsafePathDataSource = unsafePathData,
+            HasUnsafeStrokeDashArraySource = element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                && (attribute.Name.LocalName == "StrokeDashArray"
+                    || attribute.Name.LocalName.EndsWith(".StrokeDashArray", StringComparison.Ordinal))
+                && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "StrokeDashArray")),
+            HasUnsafeStrokeDashOffsetSource = element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                && (attribute.Name.LocalName == "StrokeDashOffset"
+                    || attribute.Name.LocalName.EndsWith(".StrokeDashOffset", StringComparison.Ordinal))
+                && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "StrokeDashOffset")),
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
             CanAppendChildren = canAppendChildren,
@@ -2410,6 +2473,7 @@ public sealed class AxamlPreviewService
             Properties = properties,
             PreviewProperties = previewProperties,
             PreviewZIndex = ParsePreviewZIndex(element),
+            PreviewTranslation = translation,
             ButtonBackgroundGradient = buttonBackgroundGradient,
             BorderBackgroundGradient = typeName == "Border"
                 && properties.TryGetValue("Background", out string? background)
@@ -2773,7 +2837,9 @@ public sealed class AxamlPreviewService
 
     private static bool IsSupportedCanvasContent(XElement element, XElement[] childControls)
     {
-        if (childControls.Length != element.Elements().Count()
+        bool hasTransform = HasRenderTransformElement(element);
+        if (hasTransform && !TryGetCanvasTranslation(element, out _)
+            || childControls.Length + (hasTransform ? 1 : 0) != element.Elements().Count()
             || element.Nodes().Any(static node =>
                 node is XComment or XProcessingInstruction or XCData
                 || node is XText text && !string.IsNullOrWhiteSpace(text.Value)))
@@ -2817,6 +2883,61 @@ public sealed class AxamlPreviewService
             }
         }
 
+        return true;
+    }
+
+    private static bool HasRenderTransformElement(XElement element) =>
+        element.Elements().Any(static child => child.Name.LocalName.EndsWith(".RenderTransform", StringComparison.Ordinal));
+
+    private static bool HasRenderTransformSource(XElement element) =>
+        element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+            && (attribute.Name.LocalName == "RenderTransform"
+                || attribute.Name.LocalName.EndsWith(".RenderTransform", StringComparison.Ordinal)))
+        || HasRenderTransformElement(element);
+
+    private static bool TryGetCanvasTranslation(XElement element, out AxamlPreviewTranslation? translation)
+    {
+        translation = null;
+        XElement[] properties = element.Elements()
+            .Where(static child => child.Name.LocalName.EndsWith(".RenderTransform", StringComparison.Ordinal))
+            .ToArray();
+        if (properties.Length != 1
+            || properties[0].Name != element.Name.Namespace + "Canvas.RenderTransform"
+            || element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                && (attribute.Name.LocalName == "RenderTransform"
+                    || attribute.Name.LocalName.EndsWith(".RenderTransform", StringComparison.Ordinal))))
+        {
+            return false;
+        }
+
+        XElement property = properties[0];
+        if (property.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration)
+            || property.Nodes().Any(static node => node is XCData || node is not XElement
+                && (node is not XText text || !string.IsNullOrWhiteSpace(text.Value))))
+        {
+            return false;
+        }
+
+        XElement[] transforms = property.Elements().ToArray();
+        if (transforms.Length != 1 || transforms[0].Name != element.Name.Namespace + "TranslateTransform")
+        {
+            return false;
+        }
+
+        XElement transform = transforms[0];
+        XAttribute[] attributes = transform.Attributes().Where(static attribute => !attribute.IsNamespaceDeclaration).ToArray();
+        if (attributes.Length != 2
+            || attributes.Any(static attribute => attribute.Name != XName.Get("X") && attribute.Name != XName.Get("Y"))
+            || transform.Nodes().Any(static node => node is XCData || node is not XText text || !string.IsNullOrWhiteSpace(text.Value))
+            || !double.TryParse((string?)transform.Attribute("X"), NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
+            || !double.IsFinite(x)
+            || !double.TryParse((string?)transform.Attribute("Y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double y)
+            || !double.IsFinite(y))
+        {
+            return false;
+        }
+
+        translation = new AxamlPreviewTranslation(x, y);
         return true;
     }
 

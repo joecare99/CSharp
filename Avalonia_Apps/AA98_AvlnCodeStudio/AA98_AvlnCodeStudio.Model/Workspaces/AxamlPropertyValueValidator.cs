@@ -37,10 +37,16 @@ public static class AxamlPropertyValueValidator
         "EqualsOrdinalCaseSensitive",
     ];
     private static readonly string[] s_fontStyles = ["Normal", "Italic", "Oblique"];
+    private static readonly string[] s_fontStretches =
+    [
+        "UltraCondensed", "ExtraCondensed", "Condensed", "SemiCondensed", "Normal",
+        "SemiExpanded", "Expanded", "ExtraExpanded", "UltraExpanded",
+    ];
     private static readonly string[] s_fontWeights = ["Thin", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"];
     private static readonly string[] s_stretches = ["None", "Fill", "Uniform", "UniformToFill"];
     private static readonly string[] s_stretchDirections = ["Both", "DownOnly", "UpOnly"];
     private static readonly string[] s_textAlignments = ["Left", "Center", "Right", "Start", "End", "DetectFromContent", "Justify"];
+    private static readonly string[] s_textDecorations = ["None", "Underline", "Strikethrough", "Overline", "Baseline"];
     private static readonly string[] s_textTrimmings = ["None", "CharacterEllipsis", "WordEllipsis"];
     private static readonly string[] s_textWrappings = ["NoWrap", "Wrap", "WrapWithOverflow"];
     private static readonly string[] s_numberStyles = ["Any", "Currency", "Float", "Integer", "None", "Number"];
@@ -111,6 +117,7 @@ public static class AxamlPropertyValueValidator
                 "TextAlignment" when node.TypeName is "TextBlock" or "TextBox" => "Left",
                 "TextAlignment" when node.TypeName == "NumericUpDown" => "Start",
                 "TextTrimming" when node.TypeName == "TextBlock" => "None",
+                "TextDecorations" when node.TypeName == "TextBlock" => "None",
                 "TextWrapping" when node.TypeName == "TextBlock" => "NoWrap",
                 "TextWrapping" when node.TypeName == "TextBox" => "NoWrap",
                 "StartPoint" when node.TypeName == "Line" => "0,0",
@@ -141,7 +148,10 @@ public static class AxamlPropertyValueValidator
                 "MaxLines" when node.TypeName == "TextBlock" => "0",
                 "LineSpacing" or "LetterSpacing" when node.TypeName == "TextBlock" => "0",
                 "Opacity" => "1",
+                "StrokeDashOffset" when node.TypeName is "Ellipse" or "Line" or "Path" or "Polygon" or "Polyline" => "0",
                 "IsCancel" or "IsDefault" when node.TypeName == "Button" => "False",
+                "Delay" when node.TypeName == "RepeatButton" => "300",
+                "Interval" when node.TypeName == "RepeatButton" => "100",
                 "AllowSpin" or "ShowButtonSpinner" when node.TypeName == "NumericUpDown" => "True",
                 "ClipValueToMinMax" when node.TypeName == "NumericUpDown" => "False",
                 "ButtonSpinnerLocation" when node.TypeName == "NumericUpDown" => "Right",
@@ -154,6 +164,7 @@ public static class AxamlPropertyValueValidator
                 "IsThreeState" when node.TypeName is "CheckBox" or "ToggleButton" or "ToggleSwitch" => "False",
                 "FontWeight" => "Normal",
                 "FontStyle" when node.TypeName is "TextBlock" or "TextBox" => "Normal",
+                "FontStretch" => "Normal",
                 "Stretch" => "Uniform",
                 "StretchDirection" when node.TypeName == "Viewbox" => "Both",
                 "IsIndeterminate" when node.TypeName == "ProgressBar" => "False",
@@ -174,9 +185,11 @@ public static class AxamlPropertyValueValidator
         }
         if (propertyName == "Orientation" && node.HasUnsafeOrientationSource
             || propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource
+            || propertyName == "TextDecorations" && node.HasUnsafeTextDecorationsSource
             || propertyName == "MaxLines" && node.HasUnsafeMaxLinesSource
             || propertyName == "LineSpacing" && node.HasUnsafeLineSpacingSource
-            || propertyName == "LetterSpacing" && node.HasUnsafeLetterSpacingSource)
+            || propertyName == "LetterSpacing" && node.HasUnsafeLetterSpacingSource
+            || propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)
         {
             value = string.Empty;
         }
@@ -320,6 +333,22 @@ public static class AxamlPropertyValueValidator
             return null;
         }
 
+        if (propertyName == "StrokeDashArray"
+            && controlType is "Ellipse" or "Line" or "Path" or "Polygon" or "Polyline")
+        {
+            return TryParseStrokeDashArray(value, out _)
+                ? null
+                : "Enter 1 to 16 positive, finite dash lengths between 0 and 10000, separated by commas.";
+        }
+
+        if (propertyName == "StrokeDashOffset"
+            && controlType is "Ellipse" or "Line" or "Path" or "Polygon" or "Polyline")
+        {
+            return TryParseStrokeDashOffset(value, out _)
+                ? null
+                : "Enter a finite stroke dash offset between -10000 and 10000 using a period as the decimal separator.";
+        }
+
         if (controlType == "MenuItem" && propertyName is "HotKey" or "InputGesture")
         {
             return IsValidInputGesture(value)
@@ -459,9 +488,9 @@ public static class AxamlPropertyValueValidator
                     : "Enter a finite number using a period as the decimal separator.";
         }
 
-        if (propertyName is "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType"
+        if (propertyName is "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontStretch" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType"
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
-            or "TextAlignment" or "TextTrimming" or "TextWrapping" or "DockPanel.Dock"
+            or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "DockPanel.Dock"
             or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode")
         {
             string[] options = GetEditor(controlType, propertyName).Options;
@@ -492,6 +521,14 @@ public static class AxamlPropertyValueValidator
                 && prefixLength >= 0
                     ? null
                     : "Enter a non-negative whole-number prefix length.";
+        }
+
+        if (controlType == "RepeatButton" && propertyName is "Delay" or "Interval")
+        {
+            return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int milliseconds)
+                && milliseconds > 0
+                    ? null
+                    : "Enter a positive whole number of milliseconds.";
         }
 
         if (propertyName is "Rows" or "Columns" or "FirstColumn" or "MaxLength" or "MaxLines" or "MinLines")
@@ -612,9 +649,9 @@ public static class AxamlPropertyValueValidator
             return (AxamlPropertyEditorKind.Boolean, []);
         }
 
-        if (propertyName is         "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType" or "DockPanel.Dock"
+        if (propertyName is "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontStretch" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType" or "DockPanel.Dock"
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
-            or "TextAlignment" or "TextTrimming" or "TextWrapping" or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode")
+            or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode")
         {
             string[] options = propertyName switch
             {
@@ -637,10 +674,12 @@ public static class AxamlPropertyValueValidator
                 "DisplayMode" => s_calendarDisplayModes,
                 "ToggleType" => s_menuItemToggleTypes,
                 "FontStyle" => s_fontStyles,
+                "FontStretch" => s_fontStretches,
                 "FontWeight" => s_fontWeights,
                 "Stretch" => s_stretches,
                 "StretchDirection" => s_stretchDirections,
                 "TextAlignment" => s_textAlignments,
+                "TextDecorations" => s_textDecorations,
                 "TextTrimming" => s_textTrimmings,
                 "TextWrapping" => s_textWrappings,
                 "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility" => s_scrollBarVisibilities,
@@ -654,8 +693,8 @@ public static class AxamlPropertyValueValidator
             return (AxamlPropertyEditorKind.Number, []);
         }
 
-        if (propertyName is "Width" or "Height" or "MinWidth" or "MaxWidth" or "MinHeight" or "MaxHeight" or "MinimumPrefixLength"
-            or "FontSize" or "LineHeight" or "LetterSpacing" or "Opacity" or "Spacing" or "StrokeThickness" or "ItemSpacing" or "LineSpacing" or "ItemWidth" or "ItemHeight"
+        if (propertyName is "Width" or "Height" or "MinWidth" or "MaxWidth" or "MinHeight" or "MaxHeight" or "MinimumPrefixLength" or "Delay" or "Interval"
+            or "FontSize" or "LineHeight" or "LetterSpacing" or "Opacity" or "Spacing" or "StrokeDashOffset" or "StrokeThickness" or "ItemSpacing" or "LineSpacing" or "ItemWidth" or "ItemHeight"
             or "HorizontalSpacing" or "VerticalSpacing" or "RowSpacing" or "ColumnSpacing"
             or "Rows" or "Columns" or "FirstColumn" or "MaxLength" or "MaxLines" or "MinLines"
             or "Grid.Row" or "Grid.Column" or "Grid.RowSpan" or "Grid.ColumnSpan"
@@ -672,6 +711,21 @@ public static class AxamlPropertyValueValidator
 
     private static string? GetReadOnlyReason(AxamlPreviewNode node, string propertyName)
     {
+        if (propertyName == "StrokeDashArray" && node.HasUnsafeStrokeDashArraySource)
+        {
+            return "Qualified StrokeDashArray attributes are ambiguous and read-only.";
+        }
+
+        if (propertyName == "StrokeDashOffset" && node.HasUnsafeStrokeDashOffsetSource)
+        {
+            return "Qualified StrokeDashOffset attributes are ambiguous and read-only.";
+        }
+
+        if (propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)
+        {
+            return "Qualified or property-element FontStretch is ambiguous and read-only.";
+        }
+
         if (propertyName == "LetterSpacing" && node.HasUnsafeLetterSpacingSource)
         {
             return "Qualified or property-element LetterSpacing is ambiguous and read-only.";
@@ -690,6 +744,11 @@ public static class AxamlPropertyValueValidator
         if (propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
         {
             return "Qualified or property-element TextTrimming is ambiguous and read-only.";
+        }
+
+        if (propertyName == "TextDecorations" && node.HasUnsafeTextDecorationsSource)
+        {
+            return "Qualified or property-element TextDecorations is ambiguous and read-only.";
         }
 
         if (propertyName == "Orientation" && node.HasUnsafeOrientationSource)
@@ -726,6 +785,45 @@ public static class AxamlPropertyValueValidator
         }
 
         return "This property is not supported by the current safe editor.";
+    }
+
+    public static bool TryParseStrokeDashArray(string? value, out double[] dashLengths)
+    {
+        dashLengths = [];
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 256)
+        {
+            return false;
+        }
+
+        string[] parts = value.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length is < 1 or > 16)
+        {
+            return false;
+        }
+
+        double[] parsed = new double[parts.Length];
+        for (int index = 0; index < parts.Length; index++)
+        {
+            if (!double.TryParse(parts[index], NumberStyles.Float, CultureInfo.InvariantCulture, out double length)
+                || !double.IsFinite(length)
+                || length is <= 0 or > 10_000)
+            {
+                return false;
+            }
+
+            parsed[index] = length;
+        }
+
+        dashLengths = parsed;
+        return true;
+    }
+
+    public static bool TryParseStrokeDashOffset(string? value, out double offset)
+    {
+        offset = 0;
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out offset)
+            && double.IsFinite(offset)
+            && offset is >= -10_000 and <= 10_000;
     }
 
     private static bool IsValidInputGesture(string value)

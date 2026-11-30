@@ -233,6 +233,26 @@ physical keyboard, screen-reader or accessibility acceptance test.
 The inert resource and style preview, including its safety limits and Grid
 background support, is described in [AxamlPreviewResources.md](AxamlPreviewResources.md).
 
+`Path` previews parse only a bounded static `Data` attribute (4096 characters,
+at most 256 path commands, finite coordinates within +/-100000). Geometry is
+parsed as inert Avalonia geometry; bindings, resources, qualified/ambiguous
+attributes and `Path.Data` property elements are not evaluated and show a
+placeholder instead. `Data` itself is not editable in the property inspector,
+and this does not add `Path` to the creation palette or support complex
+geometry property elements.
+
+For `Ellipse`, `Line`, `Path`, `Polygon` and `Polyline`, `StrokeDashArray` is
+editable only as a comma-separated invariant list of 1–16 positive finite
+lengths (each at most 10000; source text at most 256 characters). Bindings,
+resources, qualified attributes and property elements remain read-only. The
+inert preview applies only validated lists; invalid values leave the stroke
+solid.
+
+The same five shapes expose `StrokeDashOffset` as a finite invariant number
+between -10000 and 10000, defaulting to Avalonia's zero offset. Bindings,
+resources, qualified attributes and property elements remain read-only; invalid
+values leave the preview at its default offset.
+
 The Workbench and standalone designers also select preview elements by clicking their inert
 visuals, or by moving the source-editor caret inside an element. Tree,
 inspector and preview follow the same selection; selecting in the tree or
@@ -282,6 +302,11 @@ fall back to `None` in the preview. Qualified attributes and property elements
 are treated as ambiguous, read-only sources, including when a plain attribute
 is also present. Bindings are not evaluated or rewritten by the property
 editor. Styles and arbitrary source XAML are not executed.
+For `TextBlock.TextDecorations`, the inspector offers only `None`, `Underline`,
+`Strikethrough`, `Overline` and `Baseline`. The inert preview applies those
+named literals; omitted, invalid or ambiguous values render without decoration.
+Bindings, qualified attributes and property elements remain read-only, and
+literal changes support document undo/redo.
 For `TextBlock.MaxLines`, an omitted value uses Avalonia's `0` default.
 Non-negative whole-number literals are editable with undo/redo; invalid values
 remain visible as validation errors and fall back to `0` in the inert preview.
@@ -299,18 +324,36 @@ native default is `0`. The inert preview uses valid literals only and falls
 back to the default for invalid, bound, resource or ambiguous sources.
 Bindings, resources, qualified attributes and property elements remain
 read-only and are preserved by unrelated edits.
+For catalogued controls that already expose the common `FontFamily`,
+`FontSize`, `FontStyle` and `FontWeight` properties, the inspector also exposes
+`FontStretch`. It accepts Avalonia's named width variants from `UltraCondensed`
+through `UltraExpanded`, with `Normal` as the default and undo/redo for literal
+edits. Valid values are applied to the inert preview; invalid values use
+`Normal`. Bindings, qualified attributes and property elements are preserved,
+remain read-only when ambiguous, and render with the default. The preview does
+not load or inspect font files, so the requested variant may not be available
+in the selected font.
 The palette includes `RepeatButton` for repeated actions. The inspector edits
 literal content, `CommandParameter`, and common appearance and layout properties, with validation
 and document undo/redo. Literal edits leave bindings, conflicting qualified
 attributes, property elements and child content untouched; the preview is disabled and
 never executes commands. Grid, Canvas and DockPanel placement uses the same
-source-safety checks and undo history as other supported children. Repeat
-timing is not supported. The binding editor can safely edit its `Command`,
+source-safety checks and undo history as other supported children. The inspector
+edits `Delay` and `Interval` as positive integer milliseconds (empty removes the
+attribute), with undo/redo; the defaults are 300 and 100 respectively. Invalid,
+bound, resource or ambiguous timing sources fall back to defaults in the inert
+preview; bindings, qualified attributes and property elements remain untouched.
+The binding editor can safely edit its `Command`,
 and MVVM generation can create a command for a named `RepeatButton`; ambiguous
 command and command-parameter sources are rejected rather than overwritten.
 The parameter inspector accepts plain literals only; bindings, qualified or
 conflicting attributes, and property elements remain read-only. The disabled
 preview never evaluates parameter bindings or invokes commands.
+`Separator` exposes `Background`, `BorderBrush`, `BorderThickness` and
+`CornerRadius` as validated literal appearance properties. Its inert preview
+uses the shared templated-control appearance path both directly and inside
+nested menus; bindings, resources, qualified attributes and property elements
+remain read-only and preserve the theme defaults.
 The shared Workbench and standalone binding editor accepts its supported simple
 paths and options only; empty binding arguments such as `{Binding Name,, Mode=TwoWay}`
 or a trailing comma are ambiguous and cannot be edited there. Their original
@@ -379,6 +422,16 @@ duplicate or foreign-namespace coordinates and ambiguous Canvas content
 block structural and coordinate edits rather than being rewritten. Edits
 preserve supported prefixes and quotes and participate in session undo/redo.
 New Canvas children still start at the existing staggered Left/Top positions.
+
+A Canvas `Canvas.RenderTransform` property element is previewed only when it
+contains exactly one Avalonia `TranslateTransform` with both `X` and `Y` as
+finite invariant-culture numeric literals. The inert translation moves the
+preview without evaluating bindings, converters, resources, or user code.
+Bindings (including `Left`/`Top`), missing values, other transforms, compound
+or ambiguous markup are unpreviewed and shown read-only. Property-element
+source is never rewritten; its existing structural-edit protections remain.
+RenderTransform attributes and property elements on other controls are also
+unpreviewed and shown read-only rather than silently omitted from the preview.
 
 Operations preserve the surrounding source. Direct panel comments and other
 ambiguous content block changes; moving a whole subtree preserves its nested

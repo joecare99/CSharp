@@ -43,6 +43,8 @@ public sealed class AxamlPreviewNode
 
     public bool HasUnsafeTextTrimmingSource { get; init; }
 
+    public bool HasUnsafeTextDecorationsSource { get; init; }
+
     public bool HasUnsafeTextAlignmentSource { get; init; }
 
     public bool HasUnsafeMaxLinesSource { get; init; }
@@ -51,7 +53,15 @@ public sealed class AxamlPreviewNode
 
     public bool HasUnsafeLetterSpacingSource { get; init; }
 
+    public bool HasUnsafeFontStretchSource { get; init; }
+
     public bool HasUnsafeOrientationSource { get; init; }
+
+    public bool HasUnsafePathDataSource { get; init; }
+
+    public bool HasUnsafeStrokeDashArraySource { get; init; }
+
+    public bool HasUnsafeStrokeDashOffsetSource { get; init; }
 
     /// <summary>The legacy WrapPanel-specific view of the orientation source flag.</summary>
     public bool HasUnsafeWrapPanelOrientationSource
@@ -85,6 +95,9 @@ public sealed class AxamlPreviewNode
     /// <summary>A safe literal stacking value; null means the default stacking order.</summary>
     public int? PreviewZIndex { get; init; }
 
+    /// <summary>A literal Canvas translation, never an evaluated AXAML transform.</summary>
+    public AxamlPreviewTranslation? PreviewTranslation { get; init; }
+
     /// <summary>A bounded, literal gradient for a Border background, never executable XAML.</summary>
     public AxamlPreviewLinearGradient? BorderBackgroundGradient { get; init; }
 
@@ -97,6 +110,8 @@ public sealed class AxamlPreviewNode
 
     public IReadOnlyList<string> ColumnDefinitions { get; init; } = [];
 }
+
+public sealed record AxamlPreviewTranslation(double X, double Y);
 
 public sealed record AxamlPreviewGradientStop(double Offset, string Color);
 
