@@ -438,6 +438,53 @@ public sealed class NetCoreDbgDebugSessionServiceTests
     }
 
     [TestMethod]
+    public async Task StopSession_CancellationBeforeDetachKeepsAttachedSessionAvailable()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AA98_NetCoreDbgCanceledDetach_{Guid.NewGuid():N}");
+        string outputDirectory = Path.Combine(root, "output");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string projectPath = Path.Combine(root, "FakeAdapter.csproj");
+            File.WriteAllText(projectPath,
+                $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <OutputType>Exe</OutputType>
+                    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <Nullable>enable</Nullable>
+                  </PropertyGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(root, "Program.cs"), FakeAdapterSource);
+            await BuildFakeAdapterAsync(projectPath, outputDirectory);
+
+            string adapterPath = Path.Combine(outputDirectory, OperatingSystem.IsWindows() ? "FakeAdapter.exe" : "FakeAdapter");
+            var service = new NetCoreDbgDebugSessionService(adapterPath);
+            DebugSessionInfo session = await service.StartSessionAsync(new DebugLaunchRequest
+            {
+                AttachToExistingProcess = true,
+                ProcessId = Environment.ProcessId,
+                WorkingDirectory = root,
+            });
+
+            using CancellationTokenSource cancellation = new();
+            cancellation.Cancel();
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+                service.StopSessionAsync(session.SessionId, cancellation.Token));
+
+            await service.SetBreakpointsAsync(session.SessionId, Path.Combine(root, "test.cs"), [1]);
+            await service.StopSessionAsync(session.SessionId);
+            Assert.IsTrue(File.Exists(Path.Combine(root, "adapter-disconnected")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task SetBreakpoints_RejectsNonPositiveLines()
     {
         var service = new NetCoreDbgDebugSessionService("missing-debug-adapter");
@@ -581,9 +628,13 @@ public sealed class NetCoreDbgDebugSessionServiceTests
                     await Task.Delay(TimeSpan.FromSeconds(30));
                 }
             }
-            else if (command == "disconnect" && root.GetProperty("arguments").GetProperty("terminateDebuggee").GetBoolean() == attached)
+            else if (command == "disconnect")
             {
-                throw new InvalidOperationException("Disconnect must terminate launches but detach from attached processes.");
+                File.WriteAllText("adapter-disconnected", "disconnected");
+                if (root.GetProperty("arguments").GetProperty("terminateDebuggee").GetBoolean() == attached)
+                {
+                    throw new InvalidOperationException("Disconnect must terminate launches but detach from attached processes.");
+                }
             }
             else if (command is "next" or "stepIn" or "stepOut" or "stackTrace"
                 && root.GetProperty("arguments").GetProperty("threadId").GetInt32() != 2)

@@ -10,6 +10,32 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class AxamlPreviewServiceTests
 {
     [TestMethod]
+    public void RepeatButton_TimingRejectsAmbiguousAndStaleSources()
+    {
+        AxamlPreviewService service = new();
+        foreach (string property in new[] { "Delay", "Interval" })
+        {
+            foreach (string source in new[]
+            {
+                $"<RepeatButton {property}='{{Binding Time}}' />",
+                $"<RepeatButton {property}='{{StaticResource Time}}' />",
+                $"<RepeatButton xmlns:e='urn:other' {property}='200' e:{property}='300' />",
+                $"<RepeatButton {property}='200'><RepeatButton.{property}>300</RepeatButton.{property}></RepeatButton>",
+            })
+            {
+                AxamlPreviewNode node = service.Parse(source);
+                Assert.IsFalse(service.CanEditProperty(node, property), source);
+                Assert.ThrowsExactly<InvalidOperationException>(() => service.UpdateAttribute(source, node, property, "250"), source);
+            }
+
+            string original = $"<RepeatButton {property}='200'></RepeatButton>";
+            AxamlPreviewNode selected = service.Parse(original);
+            string stale = $"<RepeatButton {property}='200'><RepeatButton.{property}>300</RepeatButton.{property}></RepeatButton>";
+            Assert.ThrowsExactly<InvalidDataException>(() => service.UpdateAttribute(stale, selected, property, "250"));
+        }
+    }
+
+    [TestMethod]
     public void TextAlignment_RejectsAmbiguousAndDynamicSources()
     {
         AxamlPreviewService service = new();

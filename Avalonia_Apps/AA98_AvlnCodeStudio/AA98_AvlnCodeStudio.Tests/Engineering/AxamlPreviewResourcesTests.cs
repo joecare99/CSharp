@@ -1,23 +1,390 @@
 using AA98_AvlnCodeStudio.Model.Workspaces;
 using AA98_AvlnCodeStudio.AxamlDesigner.UI.Controls;
 using AA98_AvlnCodeStudio.AxamlDesigner.UI.ViewModels;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Shape = Avalonia.Controls.Shapes.Shape;
+using PathShape = Avalonia.Controls.Shapes.Path;
 
 namespace AA98_AvlnCodeStudio.Tests.Engineering;
 
 [TestClass]
 public sealed class AxamlPreviewResourcesTests
 {
+    private const string IsolatedFontStretchProcessVariable = "AA98_FONTSTRETCH_UI_ISOLATED";
+
+    [ClassInitialize]
+    public static void Initialize(TestContext _)
+    {
+        if (Environment.GetEnvironmentVariable(IsolatedFontStretchProcessVariable) != "1")
+        {
+            return;
+        }
+
+        TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread thread = new(() =>
+        {
+            try
+            {
+                AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
+                ready.TrySetResult(true);
+                Dispatcher.UIThread.MainLoop(CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                ready.TrySetException(exception);
+            }
+        })
+        { IsBackground = true };
+        if (OperatingSystem.IsWindows())
+        {
+            thread.SetApartmentState(ApartmentState.STA);
+        }
+        thread.Start();
+        ready.Task.GetAwaiter().GetResult();
+    }
+
+    [TestMethod]
+    public void CanvasTranslationPreview_UsesOnlyInertLiteralsAndPreservesSource()
+    {
+        const string markup = """
+            <av:Canvas xmlns:av='https://github.com/avaloniaui' Width='100'>
+              <av:Canvas.RenderTransform><av:TranslateTransform X='-12.5' Y='3e1'/></av:Canvas.RenderTransform>
+              <av:Button av:Canvas.Left='4'/>
+            </av:Canvas>
+            """;
+        AxamlPreviewService service = new();
+        AxamlPreviewNode node = service.Parse(markup);
+        Assert.IsTrue(node.IsSupported);
+        Assert.AreEqual(new AxamlPreviewTranslation(-12.5, 30), node.PreviewTranslation);
+        Assert.AreEqual(1, node.Children.Count);
+        Assert.IsFalse(node.CanAppendChildren);
+        Assert.IsFalse(service.CanEditProperty(node, "RenderTransform"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => service.UpdateAttribute(markup, node.Children.Single(), "Canvas.Left", "5"));
+
+        AxamlPreviewControl preview = new() { PreviewNode = node };
+        Border wrapper = preview.GetLogicalDescendants().OfType<Border>().Single(border => ReferenceEquals(border.Tag, node));
+        TranslateTransform transform = (TranslateTransform)wrapper.RenderTransform!;
+        Assert.AreEqual(-12.5, transform.X);
+        Assert.AreEqual(30d, transform.Y);
+        Assert.IsFalse(preview.GetLogicalDescendants().OfType<Canvas>().Single().IsEnabled);
+        string updated = service.UpdateAttribute(markup, node, "Width", "120");
+        StringAssert.Contains(updated, "<av:Canvas.RenderTransform><av:TranslateTransform X='-12.5' Y='3e1'/></av:Canvas.RenderTransform>");
+    }
+
+    [TestMethod]
+    public void CanvasTranslationPreview_RejectsDynamicMalformedAndCompoundForms()
+    {
+        string[] transforms =
+        [
+            "<TranslateTransform X='{Binding Left}' Y='{Binding Top}'/>",
+            "<TranslateTransform X='{StaticResource X}' Y='1'/>",
+            "<TranslateTransform X='NaN' Y='1'/>",
+            "<TranslateTransform X='1e9999' Y='1'/>",
+            "<TranslateTransform X='1'/>",
+            "<TranslateTransform X='1' Y='2' Z='3'/>",
+            "<TranslateTransform X='1' Y='2'><TranslateTransform.X>3</TranslateTransform.X></TranslateTransform>",
+            "<TranslateTransform X='1' Y='2'/><TranslateTransform X='3' Y='4'/>",
+            "<TransformGroup><TranslateTransform X='1' Y='2'/></TransformGroup>",
+            "<RotateTransform Angle='45'/>",
+            "<TranslateTransform X='1' Y='2'/><!-- protected -->",
+            "<f:TranslateTransform xmlns:f='urn:foreign' X='1' Y='2'/>",
+        ];
+        AxamlPreviewService service = new();
+        foreach (string transform in transforms)
+        {
+            string markup = $"<Canvas><Canvas.RenderTransform>{transform}</Canvas.RenderTransform><Button /></Canvas>";
+            AxamlPreviewNode node = service.Parse(markup);
+            Assert.IsFalse(node.IsSupported, markup);
+            Assert.IsNull(node.PreviewTranslation, markup);
+            StringAssert.Contains(node.Diagnostic!, "unpreviewed");
+            Assert.IsFalse(service.CanEditProperty(node, "Width"), markup);
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            Assert.IsFalse(preview.GetLogicalDescendants().OfType<Canvas>().Any(), markup);
+            Assert.IsTrue(preview.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text!.Contains("unpreviewed")), markup);
+            AxamlDesignerSession session = new();
+            session.Load(markup);
+            Assert.AreEqual(markup, session.Markup);
+        }
+
+        foreach (string source in new[]
+        {
+            "<Canvas RenderTransform='translate(1,2)'><Canvas.RenderTransform><TranslateTransform X='1' Y='2'/></Canvas.RenderTransform></Canvas>",
+            "<Canvas><Canvas.RenderTransform><TranslateTransform X='1' Y='2'/></Canvas.RenderTransform><Canvas.RenderTransform><TranslateTransform X='3' Y='4'/></Canvas.RenderTransform></Canvas>",
+            "<Canvas xmlns:f='urn:foreign'><f:Canvas.RenderTransform><TranslateTransform X='1' Y='2'/></f:Canvas.RenderTransform></Canvas>",
+        })
+        {
+            AxamlPreviewNode node = service.Parse(source);
+            Assert.IsFalse(node.IsSupported, source);
+            Assert.IsNull(node.PreviewTranslation, source);
+        }
+
+        AxamlPreviewNode other = service.Parse("<Button><Button.RenderTransform><RotateTransform Angle='45'/></Button.RenderTransform></Button>");
+        Assert.IsFalse(other.IsSupported);
+        Assert.IsNull(other.PreviewTranslation);
+        StringAssert.Contains(other.Diagnostic!, "unpreviewed");
+        Assert.IsTrue(other.PropertyElementNames.Contains("Button.RenderTransform"));
+
+        string[] unsupportedSources =
+        [
+            "<Border><Border.RenderTransform><TranslateTransform X='{Binding PixelLeft}' Y='{Binding PixelTop}'/></Border.RenderTransform><Button /></Border>",
+            "<Border RenderTransform='rotate(45deg)' />",
+            "<Button><f:Button.RenderTransform xmlns:f='urn:foreign'><TranslateTransform X='5' Y='6'/></f:Button.RenderTransform></Button>",
+        ];
+        foreach (string source in unsupportedSources)
+        {
+            AxamlPreviewNode unsupported = service.Parse(source);
+            Assert.IsFalse(unsupported.IsSupported, source);
+            Assert.IsNull(unsupported.PreviewTranslation, source);
+            StringAssert.Contains(unsupported.Diagnostic!, "unpreviewed");
+            Assert.IsFalse(service.CanEditProperty(unsupported, "Width"), source);
+            AxamlDesignerSession session = new();
+            session.Load(source);
+            Assert.AreEqual(source, session.Markup, source);
+        }
+    }
+
+    [TestMethod]
+    public void RepeatButtonPreview_TimingUsesOnlySafeLiterals()
+    {
+        RepeatButton defaults = new();
+        foreach (string property in new[] { "Delay", "Interval" })
+        {
+            foreach (string source in new[]
+            {
+                $"<RepeatButton {property}='0' />",
+                $"<RepeatButton {property}='{{Binding Time}}' />",
+                $"<RepeatButton {property}='{{StaticResource Time}}' />",
+                $"<RepeatButton xmlns:e='urn:other' {property}='250' e:{property}='400' />",
+                $"<RepeatButton {property}='250'><RepeatButton.{property}>400</RepeatButton.{property}></RepeatButton>",
+            })
+            {
+                AxamlPreviewControl preview = new() { PreviewNode = new AxamlPreviewService().Parse(source) };
+                RepeatButton button = preview.GetLogicalDescendants().OfType<RepeatButton>().Single();
+                Assert.AreEqual(property == "Delay" ? defaults.Delay : defaults.Interval, property == "Delay" ? button.Delay : button.Interval, source);
+                Assert.IsFalse(button.IsEnabled);
+                Assert.IsNull(button.Command);
+            }
+        }
+
+        AxamlPreviewControl valid = new() { PreviewNode = new AxamlPreviewService().Parse("<RepeatButton Delay='250' Interval='50' />") };
+        RepeatButton actual = valid.GetLogicalDescendants().OfType<RepeatButton>().Single();
+        Assert.AreEqual(250, actual.Delay);
+        Assert.AreEqual(50, actual.Interval);
+        Assert.IsFalse(actual.IsEnabled);
+        Assert.IsNull(actual.Command);
+    }
+
+    [TestMethod]
+    public void PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSources()
+    {
+        AxamlPreviewService service = new();
+        AxamlControlCapability capability = AxamlControlCatalog.All.Single(
+            static item => item.TypeName == "Path");
+        foreach (string data in new[]
+        {
+            "M 10,10 L 90,10 90,90 10,90 Z",
+            "M 0,0 C 10,0 10,20 20,20",
+            "M 0,0 A 10,10 0 0 1 20,20",
+            "F1 M0,0 H100 V100 Z",
+        })
+        {
+            AxamlPreviewNode node = service.Parse($"<Path xmlns='https://github.com/avaloniaui' Data='{data}' Fill='CornflowerBlue' Stroke='DarkBlue' />");
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            PathShape path = preview.GetLogicalDescendants().OfType<PathShape>().Single();
+
+            Assert.IsTrue(node.IsSupported, data);
+            Assert.IsNotNull(path.Data, data);
+            Assert.AreEqual(Color.Parse("CornflowerBlue"), ((ISolidColorBrush)path.Fill!).Color, data);
+            Assert.AreEqual(Color.Parse("DarkBlue"), ((ISolidColorBrush)path.Stroke!).Color, data);
+            Assert.IsFalse(capability.EditableProperties.Contains("Data"));
+        }
+
+        string oversized = new('1', 4097);
+        foreach (string markup in new[]
+        {
+            "<Path xmlns='https://github.com/avaloniaui' />",
+            "<Path xmlns='https://github.com/avaloniaui' Data='invalid' />",
+            "<Path xmlns='https://github.com/avaloniaui' Data='{Binding Geometry}' />",
+            "<Path xmlns='https://github.com/avaloniaui' Data='{StaticResource Geometry}' />",
+            $"<Path xmlns='https://github.com/avaloniaui' Data='{oversized}' />",
+            "<Path xmlns='https://github.com/avaloniaui' Data='M 1e9999,0 L 10,10' />",
+            "<Path xmlns='https://github.com/avaloniaui' Data='M 100001,0 L 10,10' />",
+            "<Path xmlns='https://github.com/avaloniaui' Data='M 0,0 L 10,10' Path.Data='M 1,1 L 2,2' />",
+            "<Path xmlns='https://github.com/avaloniaui' xmlns:a='https://github.com/avaloniaui' a:Data='M 0,0 L 10,10' />",
+            "<Path xmlns='https://github.com/avaloniaui'><Path.Data><PathGeometry /></Path.Data></Path>",
+        })
+        {
+            AxamlPreviewNode node = service.Parse(markup);
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+
+            Assert.IsTrue(node.IsSupported, markup);
+            if (markup.Contains("{Binding", StringComparison.Ordinal)
+                || markup.Contains("{StaticResource", StringComparison.Ordinal)
+                || markup.Contains("Path.Data", StringComparison.Ordinal)
+                || markup.Contains("a:Data", StringComparison.Ordinal))
+            {
+                Assert.IsTrue(node.HasUnsafePathDataSource || !node.Properties.ContainsKey("Data"), markup);
+            }
+
+            Assert.IsFalse(preview.GetLogicalDescendants().OfType<PathShape>().Any(), markup);
+            Assert.IsTrue(preview.GetLogicalDescendants().OfType<TextBlock>()
+                .Any(static text => text.Text == "Path preview requires a bounded static Data attribute."), markup);
+            Assert.IsFalse(service.CanEditProperty(node, "Data"), markup);
+            if (markup.Contains("<Path.Data>", StringComparison.Ordinal))
+            {
+                Assert.AreEqual(0, node.Children.Count, markup);
+                Assert.IsTrue(node.PropertyElementNames.Contains("Path.Data"), markup);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ShapePreview_AppliesOnlyValidatedStaticStrokeDashArrays()
+    {
+        AxamlPreviewService service = new();
+        foreach (string shapeType in new[] { "Ellipse", "Line", "Polygon", "Polyline" })
+        {
+            AxamlPreviewControl preview = new()
+            {
+                PreviewNode = service.Parse(
+                    $"<{shapeType} xmlns='https://github.com/avaloniaui' StrokeDashArray='2, 1.5, 3e1' />"),
+            };
+            Shape shape = preview.GetLogicalDescendants().OfType<Shape>().Single();
+            CollectionAssert.AreEqual(new[] { 2d, 1.5d, 30d }, GetStrokeDashArray(shape), shapeType);
+        }
+
+        AxamlPreviewControl pathPreview = new()
+        {
+            PreviewNode = service.Parse(
+                "<Path xmlns='https://github.com/avaloniaui' Data='M 0,0 L 10,10' StrokeDashArray='2,2' />"),
+        };
+        PathShape path = pathPreview.GetLogicalDescendants().OfType<PathShape>().Single();
+        CollectionAssert.AreEqual(new[] { 2d, 2d }, GetStrokeDashArray(path));
+
+        foreach (string markup in new[]
+        {
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashArray='0,2' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashArray='2,,2' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashArray='{Binding Pattern}' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashArray='{StaticResource Pattern}' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' xmlns:a='https://github.com/avaloniaui' a:StrokeDashArray='2,2' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui'><Ellipse.StrokeDashArray>2,2</Ellipse.StrokeDashArray></Ellipse>",
+        })
+        {
+            AxamlPreviewControl preview = new() { PreviewNode = service.Parse(markup) };
+            Shape shape = preview.GetLogicalDescendants().OfType<Shape>().Single();
+            Assert.AreEqual(0, GetStrokeDashArray(shape).Length, markup);
+        }
+    }
+
+    [TestMethod]
+    public void ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwise()
+    {
+        AxamlPreviewService service = new();
+        double defaultOffset = new Avalonia.Controls.Shapes.Ellipse().StrokeDashOffset;
+        Assert.AreEqual(0d, defaultOffset);
+
+        foreach (string shapeType in new[] { "Ellipse", "Line", "Polygon", "Polyline", "Path" })
+        {
+            string data = shapeType == "Path" ? " Data='M 0,0 L 10,10'" : string.Empty;
+            AxamlPreviewControl preview = new()
+            {
+                PreviewNode = service.Parse(
+                    $"<{shapeType} xmlns='https://github.com/avaloniaui'{data} StrokeDashOffset='-12.5' />"),
+            };
+            Shape shape = preview.GetLogicalDescendants().OfType<Shape>().Single();
+            Assert.AreEqual(-12.5, shape.StrokeDashOffset, shapeType);
+        }
+
+        foreach (string markup in new[]
+        {
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashOffset='10001' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashOffset='NaN' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashOffset='{Binding Offset}' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashOffset='{StaticResource Offset}' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui' xmlns:a='https://github.com/avaloniaui' a:StrokeDashOffset='12' />",
+            "<Ellipse xmlns='https://github.com/avaloniaui'><Ellipse.StrokeDashOffset>12</Ellipse.StrokeDashOffset></Ellipse>",
+        })
+        {
+            AxamlPreviewControl preview = new() { PreviewNode = service.Parse(markup) };
+            Shape shape = preview.GetLogicalDescendants().OfType<Shape>().Single();
+            Assert.AreEqual(defaultOffset, shape.StrokeDashOffset, markup);
+        }
+    }
+
+    private static double[] GetStrokeDashArray(Shape shape)
+    {
+        return shape.StrokeDashArray?.ToArray() ?? [];
+    }
+
+    [TestMethod]
+    public void SeparatorPreview_AppliesOnlySafeAppearanceLiterals()
+    {
+        Separator defaults = new();
+        foreach ((string markup, bool valid) in new[]
+        {
+            ("<Separator Background='#FF123456' BorderBrush='Red' BorderThickness='1,2,3,4' CornerRadius='4,3,2,1' />", true),
+            ("<Separator Background='Gradient' BorderBrush='{Binding Brush}' BorderThickness='-1' CornerRadius='{StaticResource Radius}' />", false),
+            ("<Separator xmlns:a='https://github.com/avaloniaui' a:Background='Blue' />", false),
+            ("<Separator xmlns:a='https://github.com/avaloniaui' a:Background='Blue' />", false),
+            ("<Separator BorderThickness='2'><Separator.BorderThickness>4</Separator.BorderThickness></Separator>", false),
+        })
+        {
+            AxamlPreviewControl preview = new() { PreviewNode = new AxamlPreviewService().Parse(markup) };
+            Separator separator = preview.GetLogicalDescendants().OfType<Separator>().Single();
+            if (valid)
+            {
+                Assert.IsTrue(
+                    separator.Background is ISolidColorBrush background
+                    && background.Color == Color.Parse("#FF123456"),
+                    markup);
+                Assert.IsTrue(separator.BorderBrush is ISolidColorBrush borderBrush && borderBrush.Color == Colors.Red, markup);
+                Assert.AreEqual(new Thickness(1, 2, 3, 4), separator.BorderThickness, markup);
+                Assert.AreEqual(new CornerRadius(4, 3, 2, 1), separator.CornerRadius, markup);
+            }
+            else
+            {
+                Assert.AreEqual(defaults.Background, separator.Background, markup);
+                Assert.AreEqual(defaults.BorderBrush, separator.BorderBrush, markup);
+                Assert.AreEqual(defaults.BorderThickness, separator.BorderThickness, markup);
+                Assert.AreEqual(defaults.CornerRadius, separator.CornerRadius, markup);
+            }
+        }
+
+        AxamlPreviewControl menuPreview = new()
+        {
+            PreviewNode = new AxamlPreviewService().Parse(
+                "<Menu><MenuItem Header='File'><Separator Background='#FF123456' BorderBrush='Blue' BorderThickness='1,2,3,4' CornerRadius='4,2,4,2' /><Separator Background='{Binding Brush}' BorderBrush='{StaticResource Border}' BorderThickness='-1' CornerRadius='-1' /></MenuItem></Menu>"),
+        };
+        Separator[] menuSeparators = menuPreview.GetLogicalDescendants().OfType<Separator>().ToArray();
+        Assert.AreEqual(2, menuSeparators.Length);
+        Assert.IsTrue(
+            menuSeparators[0].Background is ISolidColorBrush menuBackground
+            && menuBackground.Color == Color.Parse("#FF123456"));
+        Assert.IsTrue(menuSeparators[0].BorderBrush is ISolidColorBrush menuBorderBrush
+            && menuBorderBrush.Color == Colors.Blue);
+        Assert.AreEqual(new Thickness(1, 2, 3, 4), menuSeparators[0].BorderThickness);
+        Assert.AreEqual(new CornerRadius(4, 2, 4, 2), menuSeparators[0].CornerRadius);
+        Assert.AreEqual(defaults.Background, menuSeparators[1].Background);
+        Assert.AreEqual(defaults.BorderBrush, menuSeparators[1].BorderBrush);
+        Assert.AreEqual(defaults.BorderThickness, menuSeparators[1].BorderThickness);
+        Assert.AreEqual(defaults.CornerRadius, menuSeparators[1].CornerRadius);
+    }
+
     [TestMethod]
     public void TextBlockLetterSpacing_PreviewsOnlySafeFiniteLiterals()
     {
@@ -70,6 +437,227 @@ public sealed class AxamlPreviewResourcesTests
             .Single(border => ReferenceEquals(border.Tag, resourceNode)).Child!;
         Assert.IsTrue(AxamlPropertyValueValidator.Describe(resourceNode, "LetterSpacing").IsReadOnly);
         Assert.AreEqual(nativeDefault, ((TextBlock)resourceWrapper.Children[0]).LetterSpacing);
+    }
+
+    [TestMethod]
+    public void TextBlockFontStretch_PreviewsOnlySafeNamedLiterals()
+    {
+        AxamlPreviewService service = new();
+        FontStretch nativeDefault = new TextBlock().FontStretch;
+        foreach ((string markup, FontStretch expected, bool readOnly, bool invalid) in new[]
+        {
+            ("<TextBlock />", nativeDefault, false, false),
+            ("<TextBlock FontStretch='UltraCondensed' />", FontStretch.UltraCondensed, false, false),
+            ("<TextBlock FontStretch='ExtraCondensed' />", FontStretch.ExtraCondensed, false, false),
+            ("<TextBlock FontStretch='Condensed' />", FontStretch.Condensed, false, false),
+            ("<TextBlock FontStretch='SemiCondensed' />", FontStretch.SemiCondensed, false, false),
+            ("<TextBlock FontStretch='Normal' />", FontStretch.Normal, false, false),
+            ("<TextBlock FontStretch='SemiExpanded' />", FontStretch.SemiExpanded, false, false),
+            ("<TextBlock FontStretch='Expanded' />", FontStretch.Expanded, false, false),
+            ("<TextBlock FontStretch='ExtraExpanded' />", FontStretch.ExtraExpanded, false, false),
+            ("<TextBlock FontStretch='UltraExpanded' />", FontStretch.UltraExpanded, false, false),
+            ("<TextBlock FontStretch='semiCondensed' />", FontStretch.SemiCondensed, false, false),
+            ("<TextBlock FontStretch='Unsupported' />", nativeDefault, false, true),
+            ("<TextBlock FontStretch='{Binding Stretch}' />", nativeDefault, true, false),
+            ("<TextBlock FontStretch='{StaticResource Stretch}' />", nativeDefault, true, false),
+            ("<TextBlock FontStretch='{DynamicResource Stretch}' />", nativeDefault, true, false),
+            ("<TextBlock xmlns:a='https://github.com/avaloniaui' a:FontStretch='Expanded' />", nativeDefault, true, false),
+            ("<TextBlock xmlns:e='urn:foreign' FontStretch='Expanded' e:FontStretch='Condensed' />", nativeDefault, true, false),
+            ("<TextBlock FontStretch='Expanded' TextBlock.FontStretch='Condensed' />", nativeDefault, true, false),
+            ("<TextBlock><TextBlock.FontStretch>Expanded</TextBlock.FontStretch></TextBlock>", nativeDefault, true, false),
+            ("<TextBlock FontStretch='Expanded'><TextBlock.FontStretch>Condensed</TextBlock.FontStretch></TextBlock>", nativeDefault, true, false),
+        })
+        {
+            AxamlPreviewNode node = service.Parse(markup);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "FontStretch");
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            Grid wrapper = (Grid)preview.GetLogicalDescendants().OfType<Border>()
+                .Single(border => ReferenceEquals(border.Tag, node)).Child!;
+            TextBlock textBlock = (TextBlock)wrapper.Children[0];
+
+            Assert.AreEqual(expected, textBlock.FontStretch, markup);
+            Assert.AreEqual(readOnly, descriptor.IsReadOnly, markup);
+            Assert.AreEqual(invalid, descriptor.ValidationError is not null, markup);
+            if (markup == "<TextBlock />")
+            {
+                Assert.AreEqual(nativeDefault.ToString(), descriptor.Value);
+                Assert.AreEqual(AxamlPropertyEditorKind.Enum, descriptor.EditorKind);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TextBoxFontStretch_PreviewsOnlySafeNamedLiterals()
+    {
+        AxamlPreviewService service = new();
+        FontStretch nativeDefault = new TextBox().FontStretch;
+        foreach ((string markup, FontStretch expected, bool readOnly, bool invalid) in new[]
+        {
+            ("<TextBox />", nativeDefault, false, false),
+            ("<TextBox FontStretch='Condensed' />", FontStretch.Condensed, false, false),
+            ("<TextBox FontStretch='Expanded' />", FontStretch.Expanded, false, false),
+            ("<TextBox FontStretch='semiCondensed' />", FontStretch.SemiCondensed, false, false),
+            ("<TextBox FontStretch='Unsupported' />", nativeDefault, false, true),
+            ("<TextBox FontStretch='{Binding Stretch}' />", nativeDefault, true, false),
+            ("<TextBox FontStretch='{StaticResource Stretch}' />", nativeDefault, true, false),
+            ("<TextBox FontStretch='{DynamicResource Stretch}' />", nativeDefault, true, false),
+            ("<TextBox xmlns:a='https://github.com/avaloniaui' a:FontStretch='Expanded' />", nativeDefault, true, false),
+            ("<TextBox xmlns:e='urn:foreign' FontStretch='Expanded' e:FontStretch='Condensed' />", nativeDefault, true, false),
+            ("<TextBox FontStretch='Expanded' TextBox.FontStretch='Condensed' />", nativeDefault, true, false),
+            ("<TextBox><TextBox.FontStretch>Expanded</TextBox.FontStretch></TextBox>", nativeDefault, true, false),
+            ("<TextBox FontStretch='Expanded'><TextBox.FontStretch>Condensed</TextBox.FontStretch></TextBox>", nativeDefault, true, false),
+        })
+        {
+            AxamlPreviewNode node = service.Parse(markup);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "FontStretch");
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            TextBox textBox = preview.GetLogicalDescendants().OfType<TextBox>().Single();
+
+            Assert.AreEqual(expected, textBox.FontStretch, markup);
+            Assert.AreEqual(readOnly, descriptor.IsReadOnly, markup);
+            Assert.AreEqual(invalid, descriptor.ValidationError is not null, markup);
+            if (markup == "<TextBox />")
+            {
+                Assert.AreEqual(nativeDefault.ToString(), descriptor.Value);
+                Assert.AreEqual(AxamlPropertyEditorKind.Enum, descriptor.EditorKind);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task StyledControlsExposeAndPreviewFontStretch()
+    {
+        await RunFontStretchPreviewOnUiThreadAsync(StyledControlsExposeAndPreviewFontStretchCore);
+    }
+
+    private static void StyledControlsExposeAndPreviewFontStretchCore()
+    {
+        AxamlPreviewService service = new();
+        AxamlControlCapability[] styledControls = AxamlControlCatalog.All
+            .Where(static capability =>
+                capability.EditableProperties.Contains("FontFamily", StringComparer.Ordinal)
+                && capability.EditableProperties.Contains("FontSize", StringComparer.Ordinal)
+                && capability.EditableProperties.Contains("FontStyle", StringComparer.Ordinal)
+                && capability.EditableProperties.Contains("FontWeight", StringComparer.Ordinal))
+            .ToArray();
+
+        Assert.IsTrue(styledControls.Length > 0);
+        foreach (AxamlControlCapability capability in styledControls)
+        {
+            CollectionAssert.Contains(capability.EditableProperties.ToArray(), "FontStretch");
+            AxamlPreviewNode node = CreateControl(capability.TypeName, "Expanded");
+            AxamlPreviewNode targetNode = GetTargetNode(node, capability.TypeName);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(targetNode, "FontStretch");
+            Assert.AreEqual("Expanded", descriptor.Value, capability.TypeName);
+            Assert.AreEqual(AxamlPropertyEditorKind.Enum, descriptor.EditorKind, capability.TypeName);
+            Assert.IsFalse(descriptor.IsReadOnly, capability.TypeName);
+            Assert.AreEqual(FontStretch.Expanded, ReadRenderedFontStretch(node, capability.TypeName), capability.TypeName);
+
+            AxamlPreviewNode boundNode = CreateControl(capability.TypeName, "{Binding Stretch}");
+            AxamlPreviewNode boundTargetNode = GetTargetNode(boundNode, capability.TypeName);
+            AxamlPropertyDescriptor boundDescriptor = AxamlPropertyValueValidator.Describe(boundTargetNode, "FontStretch");
+            Assert.IsTrue(boundDescriptor.IsReadOnly, capability.TypeName);
+            Assert.AreEqual(FontStretch.Normal, ReadRenderedFontStretch(boundNode, capability.TypeName), capability.TypeName);
+        }
+
+        AxamlPreviewNode CreateControl(string typeName, string fontStretch)
+        {
+            string control = $"<{typeName} FontStretch='{fontStretch}' />";
+            return typeName switch
+            {
+                "TabItem" => service.Parse(
+                    $"<TabControl xmlns='https://github.com/avaloniaui'>{control}</TabControl>"),
+                "TreeViewItem" => service.Parse(
+                    $"<TreeView xmlns='https://github.com/avaloniaui'>{control}</TreeView>"),
+                _ => service.Parse(
+                    $"<{typeName} xmlns='https://github.com/avaloniaui' FontStretch='{fontStretch}' />"),
+            };
+        }
+
+        static AxamlPreviewNode GetTargetNode(AxamlPreviewNode previewRoot, string typeName)
+        {
+            return typeName is "TabItem" or "TreeViewItem"
+                ? previewRoot.Children.Single()
+                : previewRoot;
+        }
+
+        FontStretch ReadRenderedFontStretch(AxamlPreviewNode previewRoot, string typeName)
+        {
+            AxamlPreviewControl preview = new() { PreviewNode = previewRoot };
+            if (typeName == "TabItem")
+            {
+                return preview.GetLogicalDescendants().OfType<TabItem>().Single().FontStretch;
+            }
+
+            if (typeName == "TreeViewItem")
+            {
+                return preview.GetLogicalDescendants().OfType<TreeViewItem>().Single().FontStretch;
+            }
+
+            Grid wrapper = (Grid)preview.GetLogicalDescendants().OfType<Border>()
+                .Single(border => ReferenceEquals(border.Tag, previewRoot)).Child!;
+            Control control = wrapper.Children[0];
+            return control switch
+            {
+                TextBlock textBlock => textBlock.FontStretch,
+                TemplatedControl templatedControl => templatedControl.FontStretch,
+                _ => throw new InvalidOperationException($"Unexpected preview control: {control.GetType().Name}"),
+            };
+        }
+    }
+
+    private static async Task RunFontStretchPreviewOnUiThreadAsync(Action test)
+    {
+        if (Environment.GetEnvironmentVariable(IsolatedFontStretchProcessVariable) == "1")
+        {
+            await Dispatcher.UIThread.InvokeAsync(test);
+            return;
+        }
+
+        string resultsDirectory = Path.Combine(Path.GetTempPath(), $"fontstretch-ui-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(resultsDirectory);
+        try
+        {
+            ProcessStartInfo start = new("dotnet")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.Environment[IsolatedFontStretchProcessVariable] = "1";
+            start.ArgumentList.Add("vstest");
+            start.ArgumentList.Add(typeof(AxamlPreviewResourcesTests).Assembly.Location);
+            start.ArgumentList.Add($"--TestCaseFilter:FullyQualifiedName={typeof(AxamlPreviewResourcesTests).FullName}.{nameof(StyledControlsExposeAndPreviewFontStretch)}");
+            start.ArgumentList.Add("--logger:console;verbosity=normal");
+            start.ArgumentList.Add($"--ResultsDirectory:{resultsDirectory}");
+            using Process process = Process.Start(start)!;
+            Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> errorTask = process.StandardError.ReadToEndAsync();
+            using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(2));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException) when (process.HasExited)
+                {
+                }
+                await process.WaitForExitAsync();
+                Assert.Fail($"Timed out running {nameof(StyledControlsExposeAndPreviewFontStretch)} in the isolated test host.");
+            }
+
+            string output = await outputTask + Environment.NewLine + await errorTask;
+            Assert.AreEqual(0, process.ExitCode, output);
+        }
+        finally
+        {
+            Directory.Delete(resultsDirectory, recursive: true);
+        }
     }
 
     [TestMethod]
@@ -260,6 +848,48 @@ public sealed class AxamlPreviewResourcesTests
         Assert.ThrowsExactly<InvalidDataException>(() => service.UpdateAttribute(
             "<TextBlock TextTrimming='{Binding Trimming}'></TextBlock>",
             stale, "TextTrimming", "CharacterEllipsis"));
+    }
+
+    [TestMethod]
+    public void TextBlockDecorations_UseSafeLiteralsAndRejectAmbiguousSources()
+    {
+        AxamlPreviewService service = new();
+        foreach ((string markup, TextDecorationCollection? expected, bool readOnly, bool ambiguous, bool invalid) in new[]
+        {
+            ("<TextBlock />", null, false, false, false),
+            ("<TextBlock TextDecorations='None' />", null, false, false, false),
+            ("<TextBlock TextDecorations='Underline' />", TextDecorations.Underline, false, false, false),
+            ("<TextBlock TextDecorations='Strikethrough' />", TextDecorations.Strikethrough, false, false, false),
+            ("<TextBlock TextDecorations='Overline' />", TextDecorations.Overline, false, false, false),
+            ("<TextBlock TextDecorations='Baseline' />", TextDecorations.Baseline, false, false, false),
+            ("<TextBlock TextDecorations='Unknown' />", null, false, false, true),
+            ("<TextBlock TextDecorations='{Binding Decorations}' />", null, true, false, false),
+            ("<TextBlock xmlns:a='https://github.com/avaloniaui' a:TextDecorations='Underline' />", null, true, true, false),
+            ("<TextBlock xmlns:e='urn:foreign' TextDecorations='Underline' e:TextDecorations='None' />", null, true, true, false),
+            ("<TextBlock TextDecorations='Underline'><TextBlock.TextDecorations>None</TextBlock.TextDecorations></TextBlock>", null, true, true, false),
+        })
+        {
+            AxamlPreviewNode node = service.Parse(markup);
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            Grid wrapper = (Grid)preview.GetLogicalDescendants().OfType<Border>()
+                .Single(border => ReferenceEquals(border.Tag, node)).Child!;
+            Assert.AreSame(expected, ((TextBlock)wrapper.Children[0]).TextDecorations, markup);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "TextDecorations");
+            Assert.AreEqual(readOnly, descriptor.IsReadOnly, markup);
+            Assert.AreEqual(invalid, descriptor.ValidationError is not null, markup);
+            if (markup == "<TextBlock />")
+            {
+                Assert.AreEqual("None", descriptor.Value);
+            }
+            if (ambiguous)
+            {
+                Assert.AreEqual(string.Empty, descriptor.Value, markup);
+                Assert.IsFalse(node.RenderProperties.ContainsKey("TextDecorations"), markup);
+                Assert.IsTrue(node.HasUnsafeTextDecorationsSource, markup);
+                Assert.ThrowsExactly<InvalidOperationException>(
+                    () => service.UpdateAttribute(markup, node, "TextDecorations", "None"), markup);
+            }
+        }
     }
 
     [TestMethod]
@@ -1090,6 +1720,46 @@ public sealed class AxamlPreviewResourcesTests
         finally
         {
             CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [TestMethod]
+    public void ImagePreview_LiteralSourceLoadsOrFallsBackWithoutDynamicExecution()
+    {
+        _ = System.Reflection.Assembly.Load("AA98_AvlnCodeStudio.UI");
+        AxamlPreviewNode loaded = new AxamlPreviewService().Parse(
+            "<Image xmlns='https://github.com/avaloniaui' Source='avares://AA98_AvlnCodeStudio.UI/Assets/Icons/workspace-open.png' />");
+        AxamlPreviewControl loadedPreview = new() { PreviewNode = loaded };
+        Assert.IsNotNull(loadedPreview.GetLogicalDescendants().OfType<Image>().Single().Source);
+
+        AxamlPreviewNode projectAsset = new AxamlPreviewService().Parse(
+            "<Image xmlns='https://github.com/avaloniaui' Source='/Assets/Icons/workspace-open.png' />");
+        AxamlPreviewControl projectAssetPreview = new() { PreviewNode = projectAsset };
+        Assert.IsNotNull(projectAssetPreview.GetLogicalDescendants().OfType<Image>().Single().Source);
+
+        AxamlPreviewNode missing = new AxamlPreviewService().Parse(
+            "<Image xmlns='https://github.com/avaloniaui' Source='/Assets/Icons/missing.png' />");
+        AxamlPreviewControl missingPreview = new() { PreviewNode = missing };
+        Assert.IsTrue(missingPreview.GetLogicalDescendants().OfType<TextBlock>()
+            .Any(item => item.Text?.Contains("only valid literal sources") == true));
+
+        foreach (string source in new[]
+        {
+            "{Binding Logo}",
+            "{StaticResource Logo}",
+            "{DynamicResource Logo}",
+            "https://example.invalid/image.png",
+            "file:///C:/Windows/win.ini",
+            "custom://Example/Assets/logo.png",
+            "avares://Sample/Assets/../Secrets/logo.png",
+        })
+        {
+            AxamlPreviewNode dynamic = new AxamlPreviewService().Parse(
+                $"<Image xmlns='https://github.com/avaloniaui' Source='{source}' />");
+            AxamlPreviewControl preview = new() { PreviewNode = dynamic };
+            Assert.IsTrue(preview.GetLogicalDescendants().OfType<TextBlock>()
+                .Any(item => item.Text?.Contains("only valid literal sources") == true));
+            Assert.AreEqual(source, dynamic.Properties["Source"]);
         }
     }
 

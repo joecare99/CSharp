@@ -1285,14 +1285,18 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
     {
         string root = Path.Combine(AppContext.BaseDirectory, $"LanguageRefresh_{Guid.NewGuid():N}");
         string consumerDirectory = Path.Combine(root, "Consumer");
+        string middleDirectory = Path.Combine(root, "Middle");
         string libraryDirectory = Path.Combine(root, "Library");
         Directory.CreateDirectory(consumerDirectory);
+        Directory.CreateDirectory(middleDirectory);
         Directory.CreateDirectory(libraryDirectory);
         try
         {
             string consumerProject = Path.Combine(consumerDirectory, "Consumer.csproj");
+            string middleProject = Path.Combine(middleDirectory, "Middle.csproj");
             string libraryProject = Path.Combine(libraryDirectory, "Library.csproj");
             string consumerPath = Path.Combine(consumerDirectory, "Consumer.cs");
+            string middlePath = Path.Combine(middleDirectory, "Middle.cs");
             string libraryPath = Path.Combine(libraryDirectory, "Library.cs");
             const string projectBefore = """
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -1309,15 +1313,23 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
                 #endif
                 }
                 """;
+            const string middleSource = "public class Middle { public Library Read() => new(); }";
             const string consumerSaved = "public class SavedConsumer { }";
-            const string consumerDraft = "public class Consumer { public int Read() => new Library().Value; }";
+            const string consumerDraft = "public class Consumer { public int Read() => new Middle().Read().Value; }";
             await File.WriteAllTextAsync(libraryProject, projectBefore);
             await File.WriteAllTextAsync(libraryPath, librarySource);
+            await File.WriteAllTextAsync(middlePath, middleSource);
+            await File.WriteAllTextAsync(middleProject, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup>
+                  <ItemGroup><ProjectReference Include="..\Library\Library.csproj" /></ItemGroup>
+                </Project>
+                """);
             await File.WriteAllTextAsync(consumerPath, consumerSaved);
             await File.WriteAllTextAsync(consumerProject, """
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup>
-                  <ItemGroup><ProjectReference Include="..\Library\Library.csproj" /></ItemGroup>
+                  <ItemGroup><ProjectReference Include="..\Middle\Middle.csproj" /></ItemGroup>
                 </Project>
                 """);
             await RunFixtureAsync("restore", consumerProject);
@@ -1365,6 +1377,7 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
                 consumerDraft, consumerPath, position, workspace, targetFramework: "net10.0");
             StringAssert.Contains(refreshedConsumer, "int Library.Value");
             Assert.AreEqual(consumerSaved, await File.ReadAllTextAsync(consumerPath));
+            Assert.AreEqual(middleSource, await File.ReadAllTextAsync(middlePath));
             Assert.AreEqual(librarySource, await File.ReadAllTextAsync(libraryPath));
         }
         finally
@@ -1771,6 +1784,127 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
             Assert.IsTrue(savedDiagnostics.Any(diagnostic => diagnostic.Code == "CS1061"));
             Assert.AreEqual(savedConsumer, await File.ReadAllTextAsync(consumerPath));
             Assert.AreEqual(savedLibrary, await File.ReadAllTextAsync(libraryPath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task RefreshProjectContextAsync_UsesTransitiveReferencedOpenBuffersInFreshSnapshots()
+    {
+        string fixtureRoot = Path.Combine(AppContext.BaseDirectory, "Fixtures", "LanguageReferenceOverlay");
+        string root = Path.Combine(
+            Environment.GetEnvironmentVariable("AA98_LANGUAGE_TEST_ROOT") ?? AppContext.BaseDirectory,
+            $"LanguageOverlayTransitiveRefresh_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            foreach (string project in new[] { "Consumer", "Library" })
+            {
+                string destination = Path.Combine(root, project);
+                Directory.CreateDirectory(destination);
+                foreach (string file in new[] { $"{project}.csproj", $"{project}.cs" })
+                {
+                    File.Copy(Path.Combine(fixtureRoot, project, file), Path.Combine(destination, file));
+                }
+            }
+
+            string consumerProject = Path.Combine(root, "Consumer", "Consumer.csproj");
+            string consumerPath = Path.Combine(root, "Consumer", "Consumer.cs");
+            string middleDirectory = Path.Combine(root, "Middle");
+            Directory.CreateDirectory(middleDirectory);
+            string middleProject = Path.Combine(middleDirectory, "Middle.csproj");
+            await File.WriteAllTextAsync(middleProject, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <ImplicitUsings>disable</ImplicitUsings>
+                    <Nullable>enable</Nullable>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <ProjectReference Include="..\Library\Library.csproj" />
+                  </ItemGroup>
+                </Project>
+                """);
+            await File.WriteAllTextAsync(Path.Combine(middleDirectory, "Middle.cs"), "public sealed class MiddleType { }");
+            string consumerProjectText = await File.ReadAllTextAsync(consumerProject);
+            consumerProjectText = consumerProjectText.Replace(
+                @"..\Library\Library.csproj",
+                @"..\Middle\Middle.csproj",
+                StringComparison.Ordinal);
+            Assert.IsTrue(consumerProjectText.Contains(@"..\Middle\Middle.csproj", StringComparison.Ordinal));
+            Assert.IsFalse(consumerProjectText.Contains(@"..\Library\Library.csproj", StringComparison.Ordinal));
+            await File.WriteAllTextAsync(
+                consumerProject,
+                consumerProjectText);
+
+            string libraryProject = Path.Combine(root, "Library", "Library.csproj");
+            string libraryPath = Path.Combine(root, "Library", "Library.cs");
+            string savedConsumer = await File.ReadAllTextAsync(consumerPath);
+            string savedLibrary = await File.ReadAllTextAsync(libraryPath);
+            string fixtureConsumerPath = Path.Combine(fixtureRoot, "Consumer", "Consumer.cs");
+            string fixtureLibraryPath = Path.Combine(fixtureRoot, "Library", "Library.cs");
+            string fixtureConsumerProjectPath = Path.Combine(fixtureRoot, "Consumer", "Consumer.csproj");
+            string fixtureLibraryProjectPath = Path.Combine(fixtureRoot, "Library", "Library.csproj");
+            string savedFixtureConsumer = await File.ReadAllTextAsync(fixtureConsumerPath);
+            string savedFixtureLibrary = await File.ReadAllTextAsync(fixtureLibraryPath);
+            string savedFixtureConsumerProject = await File.ReadAllTextAsync(fixtureConsumerProjectPath);
+            string savedFixtureLibraryProject = await File.ReadAllTextAsync(fixtureLibraryProjectPath);
+            string projectBefore = (await File.ReadAllTextAsync(libraryProject))
+                .Replace("<Nullable>enable</Nullable>", "<Nullable>enable</Nullable><DefineConstants>BEFORE</DefineConstants>", StringComparison.Ordinal);
+            await File.WriteAllTextAsync(libraryProject, projectBefore);
+            await RunFixtureAsync("restore", consumerProject);
+            CSharpWorkspace workspace = new CSharpWorkspaceLoader().Load(consumerProject);
+            using CSharpSyntaxDiagnosticService service = new();
+            const string consumerDraft = "public class Consumer { public int Read() => new ReferenceLibrary.LibraryType().DraftMember; }";
+            const string libraryDraft = """
+                namespace ReferenceLibrary;
+                public sealed class LibraryType
+                {
+                #if BEFORE
+                    public int DraftMember => 42;
+                #else
+                    public string DraftMember => "";
+                #endif
+                }
+                """;
+            Dictionary<string, string> openDocuments = new()
+            {
+                [consumerPath] = consumerDraft,
+                [libraryPath] = libraryDraft,
+            };
+            int position = consumerDraft.IndexOf("DraftMember", StringComparison.Ordinal);
+
+            string? before = await service.GetQuickInfoAsync(
+                consumerDraft, consumerPath, position, workspace, openDocumentTexts: openDocuments);
+            StringAssert.Contains(before, "int ReferenceLibrary.LibraryType.DraftMember");
+            var beforeDiagnostics = await service.AnalyzeAsync(
+                consumerDraft, consumerPath, workspace, openDocumentTexts: openDocuments);
+            Assert.IsFalse(beforeDiagnostics.Any(diagnostic => diagnostic.Code is "CS1061" or "CS0029"));
+
+            await File.WriteAllTextAsync(libraryProject, projectBefore.Replace("BEFORE", "AFTER", StringComparison.Ordinal));
+            await service.RefreshProjectContextAsync(libraryProject);
+            string? after = await service.GetQuickInfoAsync(
+                consumerDraft, consumerPath, position, workspace, openDocumentTexts: openDocuments);
+            StringAssert.Contains(after, "string ReferenceLibrary.LibraryType.DraftMember");
+            var afterDiagnostics = await service.AnalyzeAsync(
+                consumerDraft, consumerPath, workspace, openDocumentTexts: openDocuments);
+            Assert.IsTrue(afterDiagnostics.Any(diagnostic =>
+                diagnostic.Code == "CS0029" && diagnostic.SourcePath == consumerPath));
+            Assert.IsFalse(afterDiagnostics.Any(diagnostic => diagnostic.Code == "CS1061"));
+
+            Assert.IsNull(await service.GetQuickInfoAsync(consumerDraft, consumerPath, position, workspace));
+            var savedBufferDiagnostics = await service.AnalyzeAsync(consumerDraft, consumerPath, workspace);
+            Assert.IsTrue(savedBufferDiagnostics.Any(diagnostic =>
+                diagnostic.Code == "CS1061" && diagnostic.SourcePath == consumerPath));
+            Assert.AreEqual(savedConsumer, await File.ReadAllTextAsync(consumerPath));
+            Assert.AreEqual(savedLibrary, await File.ReadAllTextAsync(libraryPath));
+            Assert.AreEqual(savedFixtureConsumer, await File.ReadAllTextAsync(fixtureConsumerPath));
+            Assert.AreEqual(savedFixtureLibrary, await File.ReadAllTextAsync(fixtureLibraryPath));
+            Assert.AreEqual(savedFixtureConsumerProject, await File.ReadAllTextAsync(fixtureConsumerProjectPath));
+            Assert.AreEqual(savedFixtureLibraryProject, await File.ReadAllTextAsync(fixtureLibraryProjectPath));
         }
         finally
         {

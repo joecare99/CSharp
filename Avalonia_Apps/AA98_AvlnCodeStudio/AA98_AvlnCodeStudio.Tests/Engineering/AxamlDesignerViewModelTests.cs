@@ -2859,6 +2859,28 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public async Task TextBlockTextDecorations_AreEditableAndUndoable()
+    {
+        const string original = "<TextBlock TextDecorations='Underline' />";
+        AxamlDesignerViewModel viewModel = new();
+        string? published = null;
+        viewModel.MarkupChanged += (_, args) => published = args.Markup;
+        viewModel.LoadMarkup(original);
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+        var decorations = viewModel.PropertyProvider.Properties.Single(property => property.Name == "TextDecorations");
+
+        Assert.IsFalse(decorations.TrySetValue("Blink"));
+        Assert.IsTrue(decorations.TrySetValue("Strikethrough"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        string edited = published!;
+        Assert.IsTrue(edited.Contains("TextDecorations='Strikethrough'", StringComparison.Ordinal));
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(original, published);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual(edited, published);
+    }
+
+    [TestMethod]
     public async Task TextBoxAcceptsTab_IsEditableAndUndoable()
     {
         AxamlDesignerViewModel viewModel = new();
@@ -3971,7 +3993,7 @@ public sealed class AxamlDesignerViewModelTests
             "<Window xmlns='https://github.com/avaloniaui' xmlns:custom='using:Sample'><TextBox /><custom:SpecialEditor /></Window>");
 
         viewModel.SelectedNode = viewModel.PreviewRoot!.Children[0];
-        StringAssert.Contains(viewModel.SelectedCapabilityText, "Editable: AcceptsReturn, AcceptsTab, Background, BorderBrush, BorderThickness, ClipToBounds, CornerRadius, FlowDirection, FontFamily, FontSize, FontStyle, FontWeight, Foreground, Height, HorizontalAlignment, HorizontalContentAlignment, IsReadOnly, IsVisible, LineHeight, Margin, MaxHeight, MaxLength, MaxLines, MaxWidth, MinHeight, MinLines, MinWidth, Opacity, Padding, PlaceholderForeground, PlaceholderText, Text, TextAlignment, TextWrapping, UseFloatingPlaceholder, UseLayoutRounding, VerticalAlignment, VerticalContentAlignment, Width, IsEnabled");
+        StringAssert.Contains(viewModel.SelectedCapabilityText, "Editable: AcceptsReturn, AcceptsTab, Background, BorderBrush, BorderThickness, ClipToBounds, CornerRadius, FlowDirection, FontFamily, FontSize, FontStretch, FontStyle, FontWeight, Foreground, Height, HorizontalAlignment, HorizontalContentAlignment, IsReadOnly, IsVisible, LineHeight, Margin, MaxHeight, MaxLength, MaxLines, MaxWidth, MinHeight, MinLines, MinWidth, Opacity, Padding, PlaceholderForeground, PlaceholderText, Text, TextAlignment, TextWrapping, UseFloatingPlaceholder, UseLayoutRounding, VerticalAlignment, VerticalContentAlignment, Width, IsEnabled");
         StringAssert.Contains(viewModel.SelectedCapabilityText, "Binding analysis: Text");
         StringAssert.Contains(viewModel.SelectedCapabilityText, "MVVM generation: supported for named controls");
 
@@ -4136,6 +4158,27 @@ public sealed class AxamlDesignerViewModelTests
             Assert.IsTrue(viewModel.CanUndo);
             Assert.IsFalse(string.IsNullOrWhiteSpace(viewModel.StatusText));
         }
+
+    }
+
+    [TestMethod]
+    public void SeparatorAppearance_ChangesAreUndoable()
+    {
+        AxamlDesignerViewModel viewModel = new();
+        string? publishedMarkup = null;
+        viewModel.MarkupChanged += (_, args) => publishedMarkup = args.Markup;
+        viewModel.LoadMarkup("<Menu><Separator BorderBrush='Blue' /></Menu>");
+        viewModel.SelectedNode = viewModel.PreviewRoot?.Children.Single();
+        viewModel.SelectedProperty = "BorderBrush";
+        viewModel.SelectedValue = "Red";
+
+        viewModel.ApplySelectedValueCommand.Execute(null);
+
+        StringAssert.Contains(publishedMarkup, "<Separator BorderBrush='Red' />");
+        viewModel.UndoCommand.Execute(null);
+        StringAssert.Contains(publishedMarkup, "<Separator BorderBrush='Blue' />");
+        viewModel.RedoCommand.Execute(null);
+        StringAssert.Contains(publishedMarkup, "<Separator BorderBrush='Red' />");
     }
 
     [TestMethod]

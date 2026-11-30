@@ -56,6 +56,20 @@ public sealed class CSharpIncompleteSignatureHelpTests
             const string inaccessible = "class Other { private void Draft(int number) { } } class Sample { void Read(Other other) { other.Draft(); } }";
             int inaccessiblePosition = inaccessible.LastIndexOf("Draft(", StringComparison.Ordinal) + "Draft(".Length;
             Assert.IsNull(await service.GetSignatureHelpAsync(inaccessible, sourcePath, inaccessiblePosition, workspace));
+
+            const string mixedAccess = "class Other { public void Draft(int number) { } private void Draft(string secret) { } } class Sample { void Read(Other other) { other.Draft(); } }";
+            int mixedPosition = mixedAccess.LastIndexOf("Draft(", StringComparison.Ordinal) + "Draft(".Length;
+            CSharpSignatureHelp? mixedHelp = await service.GetSignatureHelpAsync(mixedAccess, sourcePath, mixedPosition, workspace);
+            Assert.IsNotNull(mixedHelp);
+            Assert.AreEqual(1, mixedHelp.Signatures.Count);
+            Assert.AreEqual("Other.Draft(int number)", mixedHelp.Signatures[0]);
+
+            const string ambiguousConstructor = "class Sample { Sample(int number) { } Sample(string text) { } void Read() { var item = new Sample(); } }";
+            int ambiguousConstructorPosition = ambiguousConstructor.IndexOf("new Sample(", StringComparison.Ordinal) + "new Sample(".Length;
+            Assert.IsNull(await service.GetSignatureHelpAsync(ambiguousConstructor, sourcePath, ambiguousConstructorPosition, workspace));
+            const string inaccessibleConstructor = "class Other { private Other(int number) { } } class Sample { void Read() { var item = new Other(); } }";
+            int inaccessibleConstructorPosition = inaccessibleConstructor.IndexOf("new Other(", StringComparison.Ordinal) + "new Other(".Length;
+            Assert.IsNull(await service.GetSignatureHelpAsync(inaccessibleConstructor, sourcePath, inaccessibleConstructorPosition, workspace));
             Assert.AreEqual(savedSource, await File.ReadAllTextAsync(sourcePath));
         }
         finally

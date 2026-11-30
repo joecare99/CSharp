@@ -282,6 +282,94 @@ public sealed class AxamlControlCatalogTests
     }
 
     [TestMethod]
+    public void Separator_ExposesSafeAppearanceProperties()
+    {
+        AxamlControlCapability capability = AxamlControlCatalog.All.Single(item => item.TypeName == "Separator");
+        AxamlPreviewService service = new();
+        AxamlPreviewNode unset = service.Parse("<Separator />");
+
+        foreach ((string property, string value, string invalidValue) in new[]
+        {
+            ("Background", "AliceBlue", "Gradient"),
+            ("BorderBrush", "#FF000000", "Gradient"),
+            ("BorderThickness", "1,2,3,4", "-1"),
+            ("CornerRadius", "4,2,4,2", "-1"),
+        })
+        {
+            Assert.IsTrue(capability.EditableProperties.Contains(property), property);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(unset, property);
+            Assert.AreEqual(AxamlPropertyEditorKind.Text, descriptor.EditorKind, property);
+            Assert.AreEqual(string.Empty, descriptor.Value, property);
+            Assert.IsNull(descriptor.ValidationError, property);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate("Separator", property, value), property);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate("Separator", property, invalidValue), property);
+        }
+
+        AxamlPreviewNode bound = service.Parse(
+            "<Separator Background='{Binding Surface}' BorderBrush='{Binding Rule}' BorderThickness='{Binding Thickness}' CornerRadius='{Binding Radius}' />");
+        foreach (string property in new[] { "Background", "BorderBrush", "BorderThickness", "CornerRadius" })
+        {
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(bound, property).IsReadOnly, property);
+        }
+
+        AxamlPreviewNode propertyElement = service.Parse(
+            "<Separator BorderThickness='2'><Separator.BorderThickness>4</Separator.BorderThickness></Separator>");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(propertyElement, "BorderThickness").IsReadOnly);
+    }
+
+    [TestMethod]
+    public void TextControls_FontStretch_UsesSafeEnumAndRejectsAmbiguousSources()
+    {
+        AxamlPreviewService service = new();
+        foreach (string typeName in new[] { "TextBlock", "TextBox" })
+        {
+            AxamlControlCapability capability = AxamlControlCatalog.All.Single(item => item.TypeName == typeName);
+            AxamlPreviewNode unset = service.Parse($"<{typeName} />");
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(unset, "FontStretch");
+            string nativeDefault = typeName == "TextBox"
+                ? new Avalonia.Controls.TextBox().FontStretch.ToString()
+                : new Avalonia.Controls.TextBlock().FontStretch.ToString();
+
+            Assert.IsTrue(capability.EditableProperties.Contains("FontStretch"), typeName);
+            Assert.AreEqual(AxamlPropertyEditorKind.Enum, descriptor.EditorKind, typeName);
+            Assert.AreEqual("Normal", descriptor.Value, typeName);
+            Assert.AreEqual(nativeDefault, descriptor.Value, typeName);
+            Assert.IsNull(descriptor.ValidationError, typeName);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "UltraCondensed", "ExtraCondensed", "Condensed", "SemiCondensed", "Normal",
+                    "SemiExpanded", "Expanded", "ExtraExpanded", "UltraExpanded",
+                },
+                descriptor.Options.ToArray(),
+                typeName);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(typeName, "FontStretch", "SemiCondensed"), typeName);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(typeName, "FontStretch", "Unknown"), typeName);
+
+            AxamlPreviewNode configured = service.Parse($"<{typeName} FontStretch='Expanded' />");
+            Assert.AreEqual("Expanded", AxamlPropertyValueValidator.Describe(configured, "FontStretch").Value, typeName);
+            Assert.IsFalse(AxamlPropertyValueValidator.Describe(configured, "FontStretch").IsReadOnly, typeName);
+
+            AxamlPreviewNode bound = service.Parse($"<{typeName} FontStretch='{{Binding Stretch}}' />");
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(bound, "FontStretch").IsReadOnly, typeName);
+
+            foreach (string ambiguous in new[]
+            {
+                $"<{typeName} TextElement.FontStretch='Expanded' />",
+                $"<{typeName}><{typeName}.FontStretch>Expanded</{typeName}.FontStretch></{typeName}>",
+            })
+            {
+                AxamlPreviewNode node = service.Parse(ambiguous);
+                AxamlPropertyDescriptor ambiguousDescriptor = AxamlPropertyValueValidator.Describe(node, "FontStretch");
+                Assert.IsTrue(ambiguousDescriptor.IsReadOnly, ambiguous);
+                Assert.AreEqual(string.Empty, ambiguousDescriptor.Value, ambiguous);
+                StringAssert.Contains(ambiguousDescriptor.ReadOnlyReason!, "ambiguous and read-only");
+                Assert.IsFalse(node.RenderProperties.ContainsKey("FontStretch"), ambiguous);
+            }
+        }
+    }
+
+    [TestMethod]
     public void SelectorSelectedIndex_IsSafeAndDefaultsToNoSelection()
     {
         AxamlPreviewService service = new();
@@ -1269,6 +1357,25 @@ public sealed class AxamlControlCatalogTests
     }
 
     [TestMethod]
+    public void TextBlock_ExposesSafeDecorationsProperty()
+    {
+        AxamlPreviewNode node = new AxamlPreviewService().Parse(
+            "<TextBlock xmlns='https://github.com/avaloniaui' />");
+        AxamlControlCapability capability = AxamlControlCatalog.All.Single(static item => item.TypeName == "TextBlock");
+        AxamlPropertyDescriptor decorations = AxamlPropertyValueValidator.Describe(node, "TextDecorations");
+
+        Assert.IsTrue(capability.EditableProperties.Contains("TextDecorations"));
+        Assert.AreEqual(AxamlPropertyEditorKind.Enum, decorations.EditorKind);
+        Assert.AreEqual("None", decorations.Value);
+        Assert.IsNull(decorations.ValidationError);
+        foreach (string value in new[] { "None", "Underline", "Strikethrough", "Overline", "Baseline" })
+        {
+            Assert.IsNull(AxamlPropertyValueValidator.Validate("TextBlock", "TextDecorations", value), value);
+        }
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate("TextBlock", "TextDecorations", "Blink"));
+    }
+
+    [TestMethod]
     public void TextControls_ExposeSafeLiteralFontFamily()
     {
         AxamlPreviewService service = new();
@@ -1297,7 +1404,7 @@ public sealed class AxamlControlCatalogTests
     public void ShapeControls_ExposeSafeLiteralFillAndStroke()
     {
         AxamlPreviewService service = new();
-        foreach (string shapeType in new[] { "Ellipse", "Rectangle" })
+        foreach (string shapeType in new[] { "Ellipse", "Path", "Rectangle" })
         {
             AxamlControlCapability capability = AxamlControlCatalog.All.Single(
                 item => item.TypeName == shapeType);
@@ -1326,6 +1433,102 @@ public sealed class AxamlControlCatalogTests
             {
                 Assert.IsTrue(AxamlPropertyValueValidator.Describe(bound, property).IsReadOnly, $"{shapeType}.{property}");
             }
+        }
+    }
+
+    [TestMethod]
+    public void StrokeDashArray_UsesBoundedInvariantPositiveLengthsForSupportedShapes()
+    {
+        AxamlPreviewService service = new();
+        foreach (string shapeType in new[] { "Ellipse", "Line", "Path", "Polygon", "Polyline" })
+        {
+            AxamlControlCapability capability = AxamlControlCatalog.All.Single(
+                item => item.TypeName == shapeType);
+            AxamlPreviewNode node = service.Parse(
+                $"<{shapeType} xmlns='https://github.com/avaloniaui' StrokeDashArray='2, 1.5, 3e1' />");
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "StrokeDashArray");
+
+            Assert.IsTrue(capability.EditableProperties.Contains("StrokeDashArray"), shapeType);
+            Assert.AreEqual(AxamlPropertyEditorKind.Text, descriptor.EditorKind, shapeType);
+            Assert.AreEqual("2, 1.5, 3e1", descriptor.Value, shapeType);
+            Assert.IsFalse(descriptor.IsReadOnly, shapeType);
+            Assert.IsNull(descriptor.ValidationError, shapeType);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", string.Empty), shapeType);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "10000"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "0,2"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "-1,2"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "NaN,2"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "Infinity,2"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "10001"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "1,,2"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17"), shapeType);
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashArray", new string('1', 257)), shapeType);
+        }
+
+        AxamlPreviewNode bound = service.Parse(
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashArray='{Binding Pattern}' />");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(bound, "StrokeDashArray").IsReadOnly);
+
+        AxamlPreviewNode resource = service.Parse(
+            "<Ellipse xmlns='https://github.com/avaloniaui' StrokeDashArray='{StaticResource Pattern}' />");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(resource, "StrokeDashArray").IsReadOnly);
+
+        AxamlPreviewNode qualified = service.Parse(
+            "<Ellipse xmlns='https://github.com/avaloniaui' xmlns:a='https://github.com/avaloniaui' a:StrokeDashArray='2,2' />");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(qualified, "StrokeDashArray").IsReadOnly);
+
+        AxamlPreviewNode propertyElement = service.Parse(
+            "<Ellipse xmlns='https://github.com/avaloniaui'><Ellipse.StrokeDashArray>2,2</Ellipse.StrokeDashArray></Ellipse>");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(propertyElement, "StrokeDashArray").IsReadOnly);
+        Assert.IsTrue(propertyElement.PropertyElementNames.Contains("Ellipse.StrokeDashArray"));
+    }
+
+    [TestMethod]
+    public void StrokeDashOffset_UsesFiniteBoundedInvariantNumberOnSupportedShapes()
+    {
+        AxamlPreviewService service = new();
+        foreach (string shapeType in new[] { "Ellipse", "Line", "Path", "Polygon", "Polyline" })
+        {
+            AxamlControlCapability capability = AxamlControlCatalog.All.Single(
+                item => item.TypeName == shapeType);
+            AxamlPreviewNode node = service.Parse($"<{shapeType} xmlns='https://github.com/avaloniaui' StrokeDashOffset='-2.5e1' />");
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "StrokeDashOffset");
+
+            Assert.IsTrue(capability.EditableProperties.Contains("StrokeDashOffset"), shapeType);
+            Assert.AreEqual(AxamlPropertyEditorKind.Number, descriptor.EditorKind, shapeType);
+            Assert.AreEqual("-2.5e1", descriptor.Value, shapeType);
+            Assert.IsFalse(descriptor.IsReadOnly, shapeType);
+            Assert.IsNull(descriptor.ValidationError, shapeType);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashOffset", "-10000"), shapeType);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashOffset", "10000"), shapeType);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashOffset", "1.25"), shapeType);
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashOffset", string.Empty), shapeType);
+            foreach (string invalid in new[] { "10001", "-10001", "NaN", "Infinity", "1e9999", "1,25" })
+            {
+                Assert.IsNotNull(AxamlPropertyValueValidator.Validate(shapeType, "StrokeDashOffset", invalid), $"{shapeType}: {invalid}");
+            }
+
+            Assert.AreEqual("0", AxamlPropertyValueValidator.Describe(
+                service.Parse($"<{shapeType} />"), "StrokeDashOffset").Value, shapeType);
+        }
+
+        AxamlControlCapability rectangle = AxamlControlCatalog.All.Single(
+            static item => item.TypeName == "Rectangle");
+        Assert.IsFalse(rectangle.EditableProperties.Contains("StrokeDashOffset"));
+
+        foreach (string source in new[]
+        {
+            "<Ellipse StrokeDashOffset='{Binding Offset}' />",
+            "<Ellipse StrokeDashOffset='{StaticResource Offset}' />",
+            "<Ellipse xmlns:a='https://github.com/avaloniaui' a:StrokeDashOffset='2' />",
+            "<Ellipse StrokeDashOffset='2' Shape.StrokeDashOffset='3' />",
+            "<Ellipse><Ellipse.StrokeDashOffset>2</Ellipse.StrokeDashOffset></Ellipse>",
+        })
+        {
+            AxamlPreviewNode node = service.Parse(source);
+            AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "StrokeDashOffset");
+            Assert.IsTrue(descriptor.IsReadOnly, source);
+            Assert.IsFalse(service.CanEditProperty(node, "StrokeDashOffset"), source);
         }
     }
 
@@ -1542,6 +1745,7 @@ public sealed class AxamlControlCatalogTests
             "MenuItem",
             "NumericUpDown",
             "RadioButton",
+            "RepeatButton",
             "Slider",
             "TabControl",
             "TextBlock",

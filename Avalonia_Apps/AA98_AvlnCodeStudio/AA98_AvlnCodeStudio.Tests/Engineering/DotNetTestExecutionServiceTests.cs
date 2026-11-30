@@ -152,6 +152,30 @@ public sealed class DotNetTestExecutionServiceTests
     }
 
     [TestMethod]
+    public async Task RunTestsAsync_RejectsUnsupportedCoverageBeforeStartingTests()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AA98_CoverageRequest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string projectPath = Path.Combine(root, "Sample.csproj");
+            await File.WriteAllTextAsync(projectPath, "<Project />");
+            NotSupportedException error = await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
+                new DotNetTestExecutionService().RunTestsAsync(new TestRunRequest
+                {
+                    ProjectPath = projectPath,
+                    CollectCoverage = true,
+                }));
+            StringAssert.Contains(error.Message, "coverage");
+            Assert.AreEqual(1, Directory.GetFiles(root).Length);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task ExactRun_WithoutTrx_ReportsNoMatchingTests()
     {
         string root = Path.Combine(Path.GetTempPath(), $"AA98_NoTestProject_{Guid.NewGuid():N}");

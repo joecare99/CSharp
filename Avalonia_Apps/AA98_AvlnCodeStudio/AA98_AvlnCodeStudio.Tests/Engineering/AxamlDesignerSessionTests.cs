@@ -13,6 +13,82 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 public sealed class AxamlDesignerSessionTests
 {
     [TestMethod]
+    public void RepeatButton_TimingEditsValidateAndPreserveUndoHistory()
+    {
+        RepeatButtonDefaultsMatch();
+        foreach (string property in new[] { "Delay", "Interval" })
+        {
+            string original = "<av:RepeatButton xmlns:av='https://github.com/avaloniaui'><!--keep--></av:RepeatButton>";
+            AxamlDesignerSession session = new();
+            session.Load(original);
+            session.SelectNode(session.Root);
+            session.SelectProperty(property);
+            foreach (string invalid in new[] { "0", "-1", "1.5", "2147483648", "{Binding Time}" })
+            {
+                Assert.ThrowsExactly<InvalidOperationException>(() => session.ApplySelectedValue(invalid), invalid);
+                Assert.AreEqual(original, session.Markup);
+            }
+
+            Assert.IsTrue(session.ApplySelectedValue("250"));
+            string edited = original.Replace("><!--keep-->", $" {property}=\"250\"><!--keep-->", StringComparison.Ordinal);
+            Assert.AreEqual(edited, session.Markup);
+            Assert.IsTrue(session.Undo());
+            Assert.AreEqual(original, session.Markup);
+            Assert.IsTrue(session.Redo());
+            Assert.AreEqual(edited, session.Markup);
+            Assert.IsTrue(session.ApplySelectedValue(string.Empty));
+            Assert.IsTrue(session.Undo());
+            Assert.AreEqual(edited, session.Markup);
+        }
+    }
+
+    [TestMethod]
+    public void StrokeDashOffset_LiteralEditsAreValidatedAndUndoable()
+    {
+        const string original = "<av:Ellipse xmlns:av='https://github.com/avaloniaui' Stroke='Red' StrokeDashOffset='1.5' />";
+        AxamlDesignerSession session = new();
+        session.Load(original);
+        session.SelectNode(session.Root);
+        session.SelectProperty("StrokeDashOffset");
+        Assert.AreEqual("1.5", session.SelectedValue);
+
+        foreach (string invalid in new[] { "10001", "-10001", "NaN", "Infinity", "{Binding Offset}" })
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => session.ApplySelectedValue(invalid), invalid);
+            Assert.AreEqual(original, session.Markup);
+        }
+
+        Assert.IsTrue(session.ApplySelectedValue("-2.25"));
+        string edited = original.Replace("StrokeDashOffset='1.5'", "StrokeDashOffset='-2.25'", StringComparison.Ordinal);
+        Assert.AreEqual(edited, session.Markup);
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(original, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.AreEqual(edited, session.Markup);
+        Assert.IsTrue(session.ApplySelectedValue(string.Empty));
+        Assert.IsFalse(session.Markup.Contains("StrokeDashOffset", StringComparison.Ordinal));
+        Assert.IsTrue(session.Undo());
+        Assert.AreEqual(edited, session.Markup);
+        Assert.IsTrue(session.Redo());
+        Assert.IsFalse(session.Markup.Contains("StrokeDashOffset", StringComparison.Ordinal));
+
+        const string bound = "<av:Ellipse xmlns:av='https://github.com/avaloniaui' StrokeDashOffset='{Binding Offset}' />";
+        session.Load(bound);
+        session.SelectNode(session.Root);
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(session.SelectedNode!, "StrokeDashOffset").IsReadOnly);
+        Assert.ThrowsExactly<InvalidOperationException>(() => session.SelectProperty("StrokeDashOffset"));
+        Assert.AreEqual(bound, session.Markup);
+    }
+
+    private static void RepeatButtonDefaultsMatch()
+    {
+        AxamlPreviewNode node = new AxamlPreviewService().Parse("<RepeatButton />");
+        Avalonia.Controls.RepeatButton button = new();
+        Assert.AreEqual(button.Delay.ToString(System.Globalization.CultureInfo.InvariantCulture), AxamlPropertyValueValidator.Describe(node, "Delay").Value);
+        Assert.AreEqual(button.Interval.ToString(System.Globalization.CultureInfo.InvariantCulture), AxamlPropertyValueValidator.Describe(node, "Interval").Value);
+    }
+
+    [TestMethod]
     public void RepeatButton_CommandParameterInsertionAndRemovalPreserveHistory()
     {
         const string original = "<av:RepeatButton xmlns:av='https://github.com/avaloniaui' Command='{Binding NextCommand}'><!--keep--></av:RepeatButton>";
@@ -240,6 +316,28 @@ public sealed class AxamlDesignerSessionTests
         StringAssert.Contains(session.Markup, "Width='100'");
         Assert.IsFalse(session.CanUndo);
         Assert.IsTrue(session.CanRedo);
+    }
+
+    [TestMethod]
+    public void FontStretchEdit_PreservesSourceAndSupportsUndoRedo()
+    {
+        foreach (string typeName in new[] { "TextBlock", "TextBox" })
+        {
+            string original = $"<{typeName} xmlns='https://github.com/avaloniaui' FontStretch='Normal'><!--keep--></{typeName}>";
+            AxamlDesignerSession session = new();
+            session.Load(original);
+            session.SelectNode(session.Root);
+            session.SelectProperty("FontStretch");
+
+            Assert.IsTrue(session.ApplySelectedValue("Expanded"), typeName);
+            StringAssert.Contains(session.Markup, "FontStretch='Expanded'");
+            StringAssert.Contains(session.Markup, "<!--keep-->");
+            Assert.IsTrue(session.Undo(), typeName);
+            Assert.AreEqual(original, session.Markup, typeName);
+            Assert.IsTrue(session.Redo(), typeName);
+            StringAssert.Contains(session.Markup, "FontStretch='Expanded'");
+            StringAssert.Contains(session.Markup, "<!--keep-->");
+        }
     }
 
     [TestMethod]
