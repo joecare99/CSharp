@@ -201,6 +201,7 @@ public sealed class NetCoreDbgDebugSessionService : IDebugSessionService
             throw new ArgumentException("A debugger session identifier is required.", nameof(sessionId));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (!_sessions.TryRemove(sessionId, out DebugSession? session))
         {
             throw new KeyNotFoundException($"Debugger session '{sessionId}' was not found.");
@@ -214,12 +215,12 @@ public sealed class NetCoreDbgDebugSessionService : IDebugSessionService
                 {
                     terminateDebuggee = !session.AttachedToExistingProcess,
                     restart = false,
-                }, cancellationToken).ConfigureAwait(false);
+                }, CancellationToken.None).ConfigureAwait(false);
 
                 try
                 {
-                    await session.Process.WaitForExitAsync(cancellationToken)
-                        .WaitAsync(TimeSpan.FromSeconds(2), cancellationToken)
+                    await session.Process.WaitForExitAsync(CancellationToken.None)
+                        .WaitAsync(TimeSpan.FromSeconds(2))
                         .ConfigureAwait(false);
                 }
                 catch (TimeoutException)
