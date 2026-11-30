@@ -509,23 +509,27 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
                             ? semanticModel.GetSymbolInfo(constructorInitializer, cancellationToken)
                             : default;
             IMethodSymbol? selectedMethod = symbolInfo.Symbol as IMethodSymbol;
+            bool usesIncompleteCandidate = false;
             if (selectedMethod is null
                 && symbolInfo.CandidateReason == CandidateReason.OverloadResolutionFailure
                 && symbolInfo.CandidateSymbols.Length == 1)
             {
                 selectedMethod = symbolInfo.CandidateSymbols[0] as IMethodSymbol;
+                usesIncompleteCandidate = selectedMethod is not null;
             }
             if (selectedMethod is null)
             {
                 return null;
             }
 
-            var methods = selectedMethod.ContainingType.GetMembers(selectedMethod.Name)
-                .OfType<IMethodSymbol>()
-                .Where(method => method.MethodKind == selectedMethod.MethodKind)
-                .Concat(new[] { selectedMethod })
-                .Distinct<IMethodSymbol>(SymbolEqualityComparer.Default)
-                .ToArray();
+            var methods = usesIncompleteCandidate
+                ? new[] { selectedMethod }
+                : selectedMethod.ContainingType.GetMembers(selectedMethod.Name)
+                    .OfType<IMethodSymbol>()
+                    .Where(method => method.MethodKind == selectedMethod.MethodKind)
+                    .Concat(new[] { selectedMethod })
+                    .Distinct<IMethodSymbol>(SymbolEqualityComparer.Default)
+                    .ToArray();
             if (methods.Length == 0)
             {
                 return null;

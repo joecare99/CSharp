@@ -44,8 +44,9 @@ Incomplete or invalid escapes retain Roslyn's normal completion behavior.
 Signature help uses Roslyn's unique method or constructor candidate when
 overload resolution fails, for example while a required argument is missing.
 It does not pick an arbitrary candidate when several overloads remain, or
-when the candidate is inaccessible. A resolved call keeps its selected
-signature as before.
+when the candidate is inaccessible. For an unresolved call only the unique
+candidate is displayed, so inaccessible sibling overloads are not exposed.
+A resolved call keeps its selected signature as before.
 
 The focused net10 tests cover ambiguous ownership, cancellation, unsaved
 cross-file snapshots, framework selection and stale workbench results. They
