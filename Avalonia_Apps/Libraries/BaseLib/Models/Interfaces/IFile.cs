@@ -21,6 +21,7 @@ public interface IFile
     /// </summary>
     /// <param name="sPath">The file path.</param>
     /// <returns>The file access-control information.</returns>
+    /// <exception cref="System.PlatformNotSupportedException">The current platform does not support Windows file access-control descriptors.</exception>
     FileSecurity GetAccessControl(string sPath);
 
     /// <summary>

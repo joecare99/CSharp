@@ -1,4 +1,5 @@
 ﻿using BaseLib.Models.Interfaces;
+using System;
 using System.Security.AccessControl;
 using System.IO;
 using System.Text;
@@ -12,7 +13,16 @@ public class FileProxy : IFile
 
     /// <inheritdoc />
     public FileSecurity GetAccessControl(string sPath)
-        => new FileInfo(sPath).GetAccessControl();
+    {
+#if NET5_0_OR_GREATER
+        if (!OperatingSystem.IsWindows())
+#else
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+#endif
+            throw new PlatformNotSupportedException("File access-control descriptors are only available on Windows.");
+
+        return new FileInfo(sPath).GetAccessControl();
+    }
 
     public IFileInfo GetFileInfo(string sPath)
         => new FileInfoProxy(sPath);
