@@ -1,5 +1,6 @@
 using AA98_AvlnCodeStudio.Model.Workspaces;
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
@@ -7,12 +8,17 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using LineShape = Avalonia.Controls.Shapes.Line;
+using PathShape = Avalonia.Controls.Shapes.Path;
 using PolygonShape = Avalonia.Controls.Shapes.Polygon;
 using PolylineShape = Avalonia.Controls.Shapes.Polyline;
 
@@ -23,6 +29,15 @@ namespace AA98_AvlnCodeStudio.AxamlDesigner.UI.Controls;
 /// </summary>
 public sealed class AxamlPreviewControl : ContentControl
 {
+    private const int MaximumPathDataLength = 4096;
+    private const int MaximumPathCommandCount = 256;
+    private const double MaximumPathCoordinateMagnitude = 100000;
+    private static readonly Regex s_pathNumberPattern = new(
+        @"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex s_nonFinitePathNumberPattern = new(
+        @"\b(?:NaN|Infinity)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly AxamlPreviewService s_previewService = new();
     private readonly ConditionalWeakTable<ItemsControl, ItemSnapshot> _itemSnapshots = new();
 
@@ -339,6 +354,7 @@ public sealed class AxamlPreviewControl : ContentControl
             "Menu" => BuildMenu(node),
             "MenuItem" => BuildMenuItem(node),
             "NumericUpDown" => BuildNumericUpDown(node),
+            "Path" => BuildPath(node),
             "ProgressBar" => BuildProgressBar(node),
             "Polygon" => BuildShape(new PolygonShape
             {
@@ -359,6 +375,8 @@ public sealed class AxamlPreviewControl : ContentControl
             {
                 Content = node.Text ?? "RepeatButton",
                 CommandParameter = ParseOptionalLiteralText(node, "CommandParameter"),
+                Delay = HasValidLiteralValue(node, "Delay") && TryGetInt(node, "Delay", out int delay) ? delay : 300,
+                Interval = HasValidLiteralValue(node, "Interval") && TryGetInt(node, "Interval", out int interval) ? interval : 100,
                 IsEnabled = false,
             }, node),
             "ToggleButton" => ApplyTemplatedControlAppearance(new ToggleButton
@@ -370,7 +388,7 @@ public sealed class AxamlPreviewControl : ContentControl
                 IsChecked = ParseBoolean(node, "IsChecked") ?? false,
             }, node),
             "ScrollViewer" => BuildScrollViewer(node),
-            "Separator" => new Separator(),
+            "Separator" => ApplyTemplatedControlAppearance(new Separator(), node),
             "Slider" => ApplyTemplatedControlAppearance(new Slider
             {
                 Minimum = ParseDouble(node, "Minimum", 0),
@@ -466,6 +484,9 @@ public sealed class AxamlPreviewControl : ContentControl
         {
             Tag = node.SourceStartOffset >= 0 ? node : null,
             ZIndex = node.IsSupported ? node.PreviewZIndex ?? 0 : 0,
+            RenderTransform = node.IsSupported && node.PreviewTranslation is { } translation
+                ? new TranslateTransform(translation.X, translation.Y)
+                : null,
             Child = wrapper,
             Background = Brushes.Transparent,
             BorderBrush = isSelected ? Brushes.DodgerBlue : Brushes.Transparent,
@@ -591,14 +612,34 @@ public sealed class AxamlPreviewControl : ContentControl
     private static Control BuildImagePreview(AxamlPreviewNode node)
     {
         StackPanel content = new() { Spacing = 4 };
+        string? source = ParseOptionalLiteralText(node, "Source");
+        if (source is not null
+            && AxamlPropertyValueValidator.Validate(node.TypeName, "Source", source) is null
+            && TryLoadLiteralImage(source, out Bitmap? bitmap))
+        {
+            return new Image
+            {
+                Source = bitmap,
+                Stretch = Enum.TryParse(GetProperty(node, "Stretch"), ignoreCase: true, out Stretch stretch)
+                    ? stretch
+                    : Stretch.Uniform,
+                StretchDirection = AxamlPropertyValueValidator.Validate(
+                    node.TypeName,
+                    "StretchDirection",
+                    GetProperty(node, "StretchDirection") ?? string.Empty) is null
+                    && Enum.TryParse(GetProperty(node, "StretchDirection"), ignoreCase: true, out StretchDirection stretchDirection)
+                        ? stretchDirection
+                        : StretchDirection.Both,
+            };
+        }
+
         content.Children.Add(new TextBlock
         {
-            Text = "Image preview is inert; the source is not loaded.",
+            Text = "Image preview is unavailable; only valid literal sources are loaded.",
             FontWeight = FontWeight.SemiBold,
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
         });
 
-        string? source = ParseOptionalLiteralText(node, "Source");
         if (source is not null)
         {
             content.Children.Add(new TextBlock
@@ -619,6 +660,91 @@ public sealed class AxamlPreviewControl : ContentControl
         };
     }
 
+    private static bool TryLoadLiteralImage(string source, out Bitmap? bitmap)
+    {
+        bitmap = null;
+        if (string.IsNullOrWhiteSpace(source)
+            || source.StartsWith('{')
+            || source.Length > 256
+            || source.Contains('\0'))
+        {
+            return false;
+        }
+
+        if (source.StartsWith("/Assets/", StringComparison.Ordinal))
+        {
+            if (!IsSafeImageAssetPath(source))
+            {
+                return false;
+            }
+
+            foreach (System.Reflection.Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string assemblyName = assembly.GetName().Name ?? string.Empty;
+                if (assemblyName.Length == 0)
+                {
+                    continue;
+                }
+
+                Uri candidate = new($"avares://{assemblyName}{source}", UriKind.Absolute);
+                if (TryLoadImageAsset(candidate, out bitmap))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (!Uri.TryCreate(source, UriKind.Absolute, out Uri? uri)
+            || !string.Equals(uri.Scheme, "avares", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrEmpty(uri.Host)
+            || !uri.IsDefaultPort
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || source.Contains('\\')
+            || !IsSafeImageAssetPath(Uri.UnescapeDataString(uri.AbsolutePath))
+            || !uri.AbsolutePath.StartsWith("/Assets/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return TryLoadImageAsset(uri, out bitmap);
+    }
+
+    private static bool IsSafeImageAssetPath(string path)
+    {
+        string decodedPath = Uri.UnescapeDataString(path);
+        return path.StartsWith("/", StringComparison.Ordinal)
+            && !path.Contains('\\')
+            && !path.Contains('?')
+            && !path.Contains('#')
+            && !decodedPath.Contains('\\')
+            && !decodedPath.Contains('?')
+            && !decodedPath.Contains('#')
+            && decodedPath.Split('/')
+                .All(segment => segment is not "." and not "..");
+    }
+
+    private static bool TryLoadImageAsset(Uri uri, out Bitmap? bitmap)
+    {
+        bitmap = null;
+        try
+        {
+            using Stream stream = AssetLoader.Open(uri, null);
+            bitmap = new Bitmap(stream);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException
+            or ArgumentException
+            or InvalidOperationException
+            or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     private static Shape BuildShape(Shape shape, AxamlPreviewNode node)
     {
         if (ParseSimpleBrush(node, "Fill") is { } fill)
@@ -636,7 +762,92 @@ public sealed class AxamlPreviewControl : ContentControl
             shape.StrokeThickness = ParseDouble(node, "StrokeThickness", 0);
         }
 
+        if (node.TypeName is "Ellipse" or "Line" or "Path" or "Polygon" or "Polyline"
+            && HasValidLiteralValue(node, "StrokeDashArray")
+            && AxamlPropertyValueValidator.TryParseStrokeDashArray(GetProperty(node, "StrokeDashArray"), out double[] dashLengths))
+        {
+            AvaloniaList<double> dashArray = [];
+            foreach (double dashLength in dashLengths)
+            {
+                dashArray.Add(dashLength);
+            }
+            shape.StrokeDashArray = dashArray;
+        }
+
+        if (node.TypeName is "Ellipse" or "Line" or "Path" or "Polygon" or "Polyline"
+            && HasValidLiteralValue(node, "StrokeDashOffset")
+            && AxamlPropertyValueValidator.TryParseStrokeDashOffset(GetProperty(node, "StrokeDashOffset"), out double dashOffset))
+        {
+            shape.StrokeDashOffset = dashOffset;
+        }
+
         return shape;
+    }
+
+    private static Control BuildPath(AxamlPreviewNode node)
+    {
+        if (ParsePathGeometry(node) is not { } geometry)
+        {
+            return new Border
+            {
+                Padding = new Thickness(6),
+                BorderBrush = Brushes.DarkOrange,
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = "Path preview requires a bounded static Data attribute.",
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                },
+            };
+        }
+
+        return BuildShape(new PathShape { Data = geometry }, node);
+    }
+
+    private static Geometry? ParsePathGeometry(AxamlPreviewNode node)
+    {
+        if (node.HasUnsafePathDataSource
+            || !node.Properties.TryGetValue("Data", out string? data)
+            || data.Length is 0 or > MaximumPathDataLength
+            || s_nonFinitePathNumberPattern.IsMatch(data)
+            || data.Count(static character => character is 'M' or 'm' or 'L' or 'l'
+                or 'H' or 'h' or 'V' or 'v' or 'C' or 'c' or 'S' or 's'
+                or 'Q' or 'q' or 'T' or 't' or 'A' or 'a' or 'Z' or 'z'
+                or 'F' or 'f') > MaximumPathCommandCount)
+        {
+            return null;
+        }
+
+        foreach (Match match in s_pathNumberPattern.Matches(data))
+        {
+            if (!double.TryParse(match.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                || !double.IsFinite(value)
+                || Math.Abs(value) > MaximumPathCoordinateMagnitude)
+            {
+                return null;
+            }
+        }
+
+        try
+        {
+            return Geometry.Parse(data);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
     }
 
     private static Point ParsePoint(AxamlPreviewNode node, string propertyName, Point fallback)
@@ -1175,6 +1386,11 @@ public sealed class AxamlPreviewControl : ContentControl
             control.FontSize = ParseDouble(node, "FontSize", 14);
         }
 
+        if (HasValidLiteralValue(node, "FontStretch"))
+        {
+            control.FontStretch = ParseFontStretch(node);
+        }
+
         if (HasValidLiteralValue(node, "FontFamily"))
         {
             control.FontFamily = new FontFamily(GetProperty(node, "FontFamily")!);
@@ -1229,6 +1445,7 @@ public sealed class AxamlPreviewControl : ContentControl
     {
         string? value = GetProperty(node, propertyName);
         return !string.IsNullOrWhiteSpace(value)
+            && s_previewService.CanEditProperty(node, propertyName)
             && AxamlPropertyValueValidator.Validate(node.TypeName, propertyName, value) is null;
     }
 
@@ -1459,7 +1676,7 @@ public sealed class AxamlPreviewControl : ContentControl
 
         if (node.TypeName == "Separator")
         {
-            Separator separator = new();
+            Separator separator = ApplyTemplatedControlAppearance(new Separator(), node);
             ApplyNodeVisualProperties(node, separator);
             separator.Tag = node.SourceStartOffset >= 0 ? node : null;
             return separator;
@@ -1608,6 +1825,9 @@ public sealed class AxamlPreviewControl : ContentControl
         {
             Text = node.Text ?? string.Empty,
             FontSize = HasValidLiteralValue(node, "FontSize") ? ParseDouble(node, "FontSize", 14) : 14,
+            FontStretch = !node.HasUnsafeFontStretchSource && HasValidLiteralValue(node, "FontStretch")
+                ? ParseFontStretch(node)
+                : FontStretch.Normal,
             FontStyle = HasValidLiteralValue(node, "FontStyle") ? ParseFontStyle(node) : FontStyle.Normal,
             FontWeight = HasValidLiteralValue(node, "FontWeight") ? ParseFontWeight(node) : FontWeight.Normal,
             LineHeight = HasValidLiteralValue(node, "LineHeight") ? ParseLineHeight(node) : double.NaN,
@@ -1633,6 +1853,9 @@ public sealed class AxamlPreviewControl : ContentControl
             TextAlignment = !node.HasUnsafeTextAlignmentSource && HasValidLiteralValue(node, "TextAlignment")
                 ? ParseTextAlignment(node, TextAlignment.Left)
                 : TextAlignment.Left,
+            TextDecorations = !node.HasUnsafeTextDecorationsSource && HasValidLiteralValue(node, "TextDecorations")
+                ? ParseTextDecorations(node)
+                : null,
             HorizontalAlignment = ParseAlignment(node, "HorizontalAlignment"),
             VerticalAlignment = ParseVerticalAlignment(node),
         };
@@ -1663,6 +1886,9 @@ public sealed class AxamlPreviewControl : ContentControl
             AcceptsTab = false,
             MaxLength = ParseInt(node, "MaxLength"),
             FontSize = ParseDouble(node, "FontSize", 14),
+            FontStretch = !node.HasUnsafeFontStretchSource && HasValidLiteralValue(node, "FontStretch")
+                ? ParseFontStretch(node)
+                : FontStretch.Normal,
             FontStyle = ParseFontStyle(node),
             FontWeight = ParseFontWeight(node),
             HorizontalAlignment = ParseAlignment(node, "HorizontalAlignment"),
@@ -1893,6 +2119,23 @@ public sealed class AxamlPreviewControl : ContentControl
         };
     }
 
+    private static FontStretch ParseFontStretch(AxamlPreviewNode node)
+    {
+        return GetProperty(node, "FontStretch")?.ToUpperInvariant() switch
+        {
+            "ULTRACONDENSED" => FontStretch.UltraCondensed,
+            "EXTRACONDENSED" => FontStretch.ExtraCondensed,
+            "CONDENSED" => FontStretch.Condensed,
+            "SEMICONDENSED" => FontStretch.SemiCondensed,
+            "NORMAL" => FontStretch.Normal,
+            "SEMIEXPANDED" => FontStretch.SemiExpanded,
+            "EXPANDED" => FontStretch.Expanded,
+            "EXTRAEXPANDED" => FontStretch.ExtraExpanded,
+            "ULTRAEXPANDED" => FontStretch.UltraExpanded,
+            _ => FontStretch.Normal,
+        };
+    }
+
     private static FontStyle ParseFontStyle(AxamlPreviewNode node)
     {
         return Enum.TryParse(GetProperty(node, "FontStyle"), ignoreCase: true, out FontStyle style)
@@ -1922,6 +2165,18 @@ public sealed class AxamlPreviewControl : ContentControl
             "CHARACTERELLIPSIS" => TextTrimming.CharacterEllipsis,
             "WORDELLIPSIS" => TextTrimming.WordEllipsis,
             _ => TextTrimming.None,
+        };
+    }
+
+    private static TextDecorationCollection? ParseTextDecorations(AxamlPreviewNode node)
+    {
+        return GetProperty(node, "TextDecorations")?.ToUpperInvariant() switch
+        {
+            "UNDERLINE" => TextDecorations.Underline,
+            "STRIKETHROUGH" => TextDecorations.Strikethrough,
+            "OVERLINE" => TextDecorations.Overline,
+            "BASELINE" => TextDecorations.Baseline,
+            _ => null,
         };
     }
 
