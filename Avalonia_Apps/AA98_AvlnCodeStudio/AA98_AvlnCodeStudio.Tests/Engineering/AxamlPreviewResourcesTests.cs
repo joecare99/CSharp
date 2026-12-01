@@ -1385,6 +1385,94 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
+    public void GridBackground_EditingProtectsAmbiguousAndExpressionSources()
+    {
+        AxamlPreviewService service = new();
+        AxamlPreviewNode sample = service.Parse("<Grid Background='Transparent' />");
+        Assert.IsTrue(AxamlControlCatalog.All.Single(static capability => capability.TypeName == "Grid")
+            .EditableProperties.Contains("Background"));
+        Assert.IsTrue(service.CanEditProperty(sample, "Background"));
+        foreach (string value in new[] { "Transparent", "#123", "#1234", "#123456", "#FF123456", "Red", "" })
+        {
+            Assert.IsNull(AxamlPropertyValueValidator.Validate("Grid", "Background", value), value);
+        }
+        foreach (string value in new[] { "#12", "not-a-color", "{Binding Brush}", "{StaticResource Brush}" })
+        {
+            Assert.IsNotNull(AxamlPropertyValueValidator.Validate("Grid", "Background", value), value);
+        }
+
+        foreach (string markup in new[]
+        {
+            "<Grid Background='{Binding Brush}' />",
+            "<Grid Background='{StaticResource Brush}' />",
+            "<Grid Background='{DynamicResource Brush}' />",
+            "<Grid xmlns:av='https://github.com/avaloniaui' av:Background='Red' />",
+            "<Grid Background='Red' Grid.Background='Blue' />",
+            "<Grid Background='Red'><Grid.Background>Blue</Grid.Background></Grid>",
+            "<Grid Background='Red'><Panel.Background>Blue</Panel.Background></Grid>",
+        })
+        {
+            AxamlPreviewNode node = service.Parse(markup);
+            Assert.IsFalse(service.CanEditProperty(node, "Background"), markup);
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(node, "Background").IsReadOnly, markup);
+            Assert.ThrowsExactly<InvalidOperationException>(() => service.UpdateAttribute(markup, node, "Background", "Blue"), markup);
+        }
+    }
+
+    [TestMethod]
+    public void GridBackground_EditPreservesSourceAndSupportsUndoRedo()
+    {
+        const string original = "<av:Grid xmlns:av='https://github.com/avaloniaui' Background='Transparent' Name='BoardSurface'><!--keep--></av:Grid>";
+        AxamlDesignerViewModel viewModel = new();
+        string? published = null;
+        viewModel.MarkupChanged += (_, args) => published = args.Markup;
+        viewModel.LoadMarkup(original);
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+        AxamlPropertyRowViewModel row = viewModel.PropertyRows.Single(static property => property.Name == "Background");
+        Assert.IsFalse(row.TrySetValue("not-a-color"));
+        Assert.IsTrue(row.TrySetValue("#FF123456"));
+        viewModel.PropertyProvider.ApplyAsync().GetAwaiter().GetResult();
+        string edited = original.Replace("Background='Transparent'", "Background='#FF123456'", StringComparison.Ordinal);
+        Assert.AreEqual(edited, published);
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(original, published);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual(edited, published);
+        Assert.IsTrue(row.TrySetValue(""));
+        viewModel.PropertyProvider.ApplyAsync().GetAwaiter().GetResult();
+        Assert.IsFalse(published!.Contains("Background=", StringComparison.Ordinal));
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(edited, published);
+        viewModel.RedoCommand.Execute(null);
+        Assert.IsFalse(published!.Contains("Background=", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public Task GridBackground_PreviewSuppressesAmbiguousSource() =>
+        RunPreviewOnUiThreadAsync(GridBackground_PreviewSuppressesAmbiguousSourceCore, nameof(GridBackground_PreviewSuppressesAmbiguousSource));
+
+    private static void GridBackground_PreviewSuppressesAmbiguousSourceCore()
+    {
+        foreach ((string markup, bool expectedBackground) in new[]
+        {
+            ("<Grid Background='Transparent' />", true),
+            ("<Grid Background='#FF123456' />", true),
+            ("<Grid Background='not-a-color' />", false),
+            ("<Grid Background='{Binding Brush}' />", false),
+            ("<Grid Background='Red' Grid.Background='Blue' />", false),
+            ("<Grid Background='Red'><Grid.Background>Blue</Grid.Background></Grid>", false),
+            ("<Grid xmlns:av='https://github.com/avaloniaui' Background='Red' av:Background='Blue' />", false),
+        })
+        {
+            AxamlPreviewNode node = new AxamlPreviewService().Parse(markup);
+            AxamlPreviewControl preview = new() { PreviewNode = node };
+            Border wrapper = preview.GetLogicalDescendants().OfType<Border>().Single(border => ReferenceEquals(border.Tag, node));
+            Grid grid = (Grid)((Grid)wrapper.Child!).Children[0];
+            Assert.AreEqual(expectedBackground, grid.Background is not null, markup);
+        }
+    }
+
+    [TestMethod]
     public void GridBackground_RendersSafeResourcesAndIgnoresUnresolvedValues()
     {
         const string markup = """
@@ -1393,6 +1481,7 @@ public sealed class AxamlPreviewResourcesTests
               <StackPanel.Styles><Style Selector='Grid'><Setter Property='Background' Value='{DynamicResource Color}'/></Style></StackPanel.Styles>
               <Grid/><Grid Background='#FF123456'/><Grid Background='{Binding Dangerous}'/>
               <Grid Background='{StaticResource Missing}'/><Grid Background='not-a-color'/>
+              <Grid Background='{StaticResource Color}'/>
             </StackPanel>
             """;
         AxamlPreviewNode root = new AxamlPreviewService().Parse(markup);
@@ -1400,13 +1489,15 @@ public sealed class AxamlPreviewResourcesTests
         Grid[] grids = root.Children.Select(node => preview.GetLogicalDescendants().OfType<Border>()
             .Single(border => ReferenceEquals(border.Tag, node)).Child)
             .Cast<Grid>().Select(wrapper => (Grid)wrapper.Children[0]).ToArray();
-        Assert.AreEqual(5, grids.Length);
+        Assert.AreEqual(6, grids.Length);
         Assert.AreEqual(Color.Parse("#FF204020"), ((ISolidColorBrush)grids[0].Background!).Color);
         Assert.AreEqual(Color.Parse("#FF123456"), ((ISolidColorBrush)grids[1].Background!).Color);
         Assert.IsNull(grids[2].Background);
         Assert.IsNull(grids[3].Background);
         Assert.IsNull(grids[4].Background);
+        Assert.AreEqual(Color.Parse("#FF204020"), ((ISolidColorBrush)grids[5].Background!).Color);
         Assert.AreEqual("{Binding Dangerous}", root.Children[2].Properties["Background"]);
+        Assert.IsFalse(new AxamlPreviewService().CanEditProperty(root.Children[5], "Background"));
     }
 
     [TestMethod]
