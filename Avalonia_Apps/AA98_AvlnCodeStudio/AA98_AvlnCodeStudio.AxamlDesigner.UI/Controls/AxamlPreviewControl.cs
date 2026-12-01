@@ -552,7 +552,11 @@ public sealed class AxamlPreviewControl : ContentControl
             content.MaxHeight = maxHeight;
         }
 
-        content.IsHitTestVisible = node.Children.Count > 0;
+        content.IsHitTestVisible = node.TypeName == "Ellipse"
+            && !node.HasUnsafeIsHitTestVisibleSource
+            && HasValidLiteralValue(node, "IsHitTestVisible")
+                ? ParseBoolean(node, "IsHitTestVisible") ?? false
+                : node.Children.Count > 0;
     }
 
     private static bool CanResize(AxamlPreviewNode node)
@@ -1903,6 +1907,12 @@ public sealed class AxamlPreviewControl : ContentControl
                 : FontStretch.Normal,
             FontStyle = ParseFontStyle(node),
             FontWeight = ParseFontWeight(node),
+            PasswordChar = !node.HasUnsafePasswordCharSource
+                && node.RenderProperties.TryGetValue("PasswordChar", out string? passwordChar)
+                && AxamlPropertyValueValidator.Validate("TextBox", "PasswordChar", passwordChar) is null
+                && passwordChar.Length == 1
+                    ? passwordChar[0]
+                    : '\0',
             HorizontalAlignment = ParseAlignment(node, "HorizontalAlignment"),
             TextAlignment = !node.HasUnsafeTextAlignmentSource && HasValidLiteralValue(node, "TextAlignment")
                 ? ParseTextAlignment(node, TextAlignment.Left)
