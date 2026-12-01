@@ -94,6 +94,7 @@ public static class AxamlPropertyValueValidator
                 "ClipToBounds" => "False",
                 "IsEnabled" => "True",
                 "IsVisible" => "True",
+                "IsHitTestVisible" => "True",
                 "IsDropDownOpen" when node.TypeName is "AutoCompleteBox" or "ComboBox" or "CalendarDatePicker" => "False",
                 "IsChecked" when node.TypeName == "MenuItem" => "False",
                 "IsSubMenuOpen" when node.TypeName == "MenuItem" => "False",
@@ -359,6 +360,39 @@ public static class AxamlPropertyValueValidator
                 : "Enter one shadow as 2 to 4 finite invariant numbers (each between -10000 and 10000, with a non-negative third value) followed by a #AARRGGBB color.";
         }
 
+        if (controlType == "TextBox" && propertyName == "PasswordChar")
+        {
+            if (value.Length == 0)
+            {
+                return null;
+            }
+
+            UnicodeCategory category = value.Length == 1
+                ? char.GetUnicodeCategory(value[0])
+                : UnicodeCategory.OtherNotAssigned;
+            return category is UnicodeCategory.UppercaseLetter
+                or UnicodeCategory.LowercaseLetter
+                or UnicodeCategory.TitlecaseLetter
+                or UnicodeCategory.ModifierLetter
+                or UnicodeCategory.OtherLetter
+                or UnicodeCategory.DecimalDigitNumber
+                or UnicodeCategory.LetterNumber
+                or UnicodeCategory.OtherNumber
+                or UnicodeCategory.ConnectorPunctuation
+                or UnicodeCategory.DashPunctuation
+                or UnicodeCategory.OpenPunctuation
+                or UnicodeCategory.ClosePunctuation
+                or UnicodeCategory.InitialQuotePunctuation
+                or UnicodeCategory.FinalQuotePunctuation
+                or UnicodeCategory.OtherPunctuation
+                or UnicodeCategory.MathSymbol
+                or UnicodeCategory.CurrencySymbol
+                or UnicodeCategory.ModifierSymbol
+                or UnicodeCategory.OtherSymbol
+                ? null
+                : "Enter one printable letter, number, punctuation mark, or symbol; leave empty to use the TextBox default.";
+        }
+
         if (controlType == "MenuItem" && propertyName is "HotKey" or "InputGesture")
         {
             return IsValidInputGesture(value)
@@ -439,7 +473,7 @@ public static class AxamlPropertyValueValidator
 
         if (propertyName is "IsExpanded" or "IsChecked" or "IsIndeterminate" or "IsDirectionReversed" or "IsReadOnly"
             or "IsSnapToTickEnabled" or "IsThreeState" or "ShowProgressText"
-            or "ShowGridLines" or "ClipToBounds" or "IsEnabled" or "IsVisible" or "IsTodayHighlighted" or "IsDropDownOpen" or "IsSubMenuOpen" or "StaysOpenOnClick"
+            or "ShowGridLines" or "ClipToBounds" or "IsEnabled" or "IsVisible" or "IsHitTestVisible" or "IsTodayHighlighted" or "IsDropDownOpen" or "IsSubMenuOpen" or "StaysOpenOnClick"
             or "AcceptsReturn" or "AcceptsTab" or "UseFloatingPlaceholder" or "UseLayoutRounding" or "IsCancel" or "IsDefault" or "UseSeconds"
             or "DayVisible" or "MonthVisible" or "YearVisible" or "IsTextCompletionEnabled"
             or "IsAccentColorsVisible" or "IsAlphaEnabled" or "IsAlphaVisible"
@@ -647,7 +681,7 @@ public static class AxamlPropertyValueValidator
     {
         if (propertyName is "IsExpanded" or "IsChecked" or "IsIndeterminate" or "IsDirectionReversed" or "IsReadOnly"
             or "IsSnapToTickEnabled" or "IsThreeState" or "ShowProgressText"
-            or "ShowGridLines" or "ClipToBounds" or "IsEnabled" or "IsVisible" or "IsTodayHighlighted" or "IsDropDownOpen" or "IsSubMenuOpen" or "StaysOpenOnClick"
+            or "ShowGridLines" or "ClipToBounds" or "IsEnabled" or "IsVisible" or "IsHitTestVisible" or "IsTodayHighlighted" or "IsDropDownOpen" or "IsSubMenuOpen" or "StaysOpenOnClick"
             or "AcceptsReturn" or "AcceptsTab" or "UseFloatingPlaceholder" or "UseLayoutRounding" or "IsCancel" or "IsDefault"
             or "DayVisible" or "MonthVisible" or "YearVisible" or "IsTextCompletionEnabled"
             or "IsAccentColorsVisible" or "IsAlphaEnabled" or "IsAlphaVisible"
@@ -734,6 +768,21 @@ public static class AxamlPropertyValueValidator
         if (propertyName == "BoxShadow" && node.HasUnsafeBoxShadowSource)
         {
             return "Qualified BoxShadow attributes are ambiguous and read-only.";
+        }
+
+        if (propertyName == "PasswordChar" && node.HasUnsafePasswordCharSource)
+        {
+            return "Qualified or property-element PasswordChar is ambiguous and read-only.";
+        }
+
+        if (propertyName == "Background" && node.HasUnsafeGridBackgroundSource)
+        {
+            return "Qualified or property-element Grid Background is ambiguous and read-only.";
+        }
+
+        if (propertyName == "IsHitTestVisible" && node.HasUnsafeIsHitTestVisibleSource)
+        {
+            return "Qualified or property-element IsHitTestVisible is ambiguous and read-only.";
         }
 
         if (propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)

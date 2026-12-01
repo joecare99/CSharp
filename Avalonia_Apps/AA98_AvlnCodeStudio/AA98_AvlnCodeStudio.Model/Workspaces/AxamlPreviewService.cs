@@ -103,6 +103,9 @@ public sealed class AxamlPreviewService
             && !(propertyName == "StrokeDashArray" && node.HasUnsafeStrokeDashArraySource)
             && !(propertyName == "StrokeDashOffset" && node.HasUnsafeStrokeDashOffsetSource)
             && !(propertyName == "BoxShadow" && node.HasUnsafeBoxShadowSource)
+            && !(propertyName == "PasswordChar" && node.HasUnsafePasswordCharSource)
+            && !(propertyName == "Background" && node.HasUnsafeGridBackgroundSource)
+            && !(propertyName == "IsHitTestVisible" && node.HasUnsafeIsHitTestVisibleSource)
             && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
@@ -1892,6 +1895,9 @@ public sealed class AxamlPreviewService
             HasUnsafeOrientationSource = node.HasUnsafeOrientationSource,
             HasUnsafePathDataSource = node.HasUnsafePathDataSource,
             HasUnsafeBoxShadowSource = node.HasUnsafeBoxShadowSource,
+            HasUnsafePasswordCharSource = node.HasUnsafePasswordCharSource,
+            HasUnsafeGridBackgroundSource = node.HasUnsafeGridBackgroundSource,
+            HasUnsafeIsHitTestVisibleSource = node.HasUnsafeIsHitTestVisibleSource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
             CanAppendChildren = false,
@@ -2319,6 +2325,36 @@ public sealed class AxamlPreviewService
                 && (attribute.Name.LocalName == "BoxShadow"
                     || attribute.Name.LocalName.EndsWith(".BoxShadow", StringComparison.Ordinal))
                 && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "BoxShadow"));
+        bool unsafePasswordCharSource = typeName == "TextBox"
+            && (element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "PasswordChar"
+                        || attribute.Name.LocalName.EndsWith(".PasswordChar", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "PasswordChar"))
+                || element.Elements().Any(static child => child.Name.LocalName.EndsWith(".PasswordChar", StringComparison.Ordinal)));
+        if (unsafePasswordCharSource)
+        {
+            previewProperties.Remove("PasswordChar");
+        }
+        bool unsafeGridBackgroundSource = typeName == "Grid"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "Background"
+                        || attribute.Name.LocalName.EndsWith(".Background", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "Background"))
+                || element.Elements().Any(static child => child.Name.LocalName.EndsWith(".Background", StringComparison.Ordinal)));
+        if (unsafeGridBackgroundSource)
+        {
+            previewProperties.Remove("Background");
+        }
+        bool unsafeIsHitTestVisibleSource = typeName == "Ellipse"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "IsHitTestVisible"
+                        || attribute.Name.LocalName.EndsWith(".IsHitTestVisible", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "IsHitTestVisible"))
+                || element.Elements().Any(static child => child.Name.LocalName.EndsWith(".IsHitTestVisible", StringComparison.Ordinal)));
+        if (unsafeIsHitTestVisibleSource)
+        {
+            previewProperties.Remove("IsHitTestVisible");
+        }
         bool unsafeTextWrapping = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextWrapping" || attribute.Name.LocalName.EndsWith(".TextWrapping", StringComparison.Ordinal))
@@ -2472,6 +2508,9 @@ public sealed class AxamlPreviewService
                     || attribute.Name.LocalName.EndsWith(".StrokeDashOffset", StringComparison.Ordinal))
                 && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "StrokeDashOffset")),
             HasUnsafeBoxShadowSource = unsafeBoxShadowSource,
+            HasUnsafePasswordCharSource = unsafePasswordCharSource,
+            HasUnsafeGridBackgroundSource = unsafeGridBackgroundSource,
+            HasUnsafeIsHitTestVisibleSource = unsafeIsHitTestVisibleSource,
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
             CanAppendChildren = canAppendChildren,

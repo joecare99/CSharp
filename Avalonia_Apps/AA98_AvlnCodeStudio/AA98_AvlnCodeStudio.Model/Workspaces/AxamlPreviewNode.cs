@@ -65,6 +65,12 @@ public sealed class AxamlPreviewNode
 
     public bool HasUnsafeBoxShadowSource { get; init; }
 
+    public bool HasUnsafePasswordCharSource { get; init; }
+
+    public bool HasUnsafeGridBackgroundSource { get; init; }
+
+    public bool HasUnsafeIsHitTestVisibleSource { get; init; }
+
     /// <summary>The legacy WrapPanel-specific view of the orientation source flag.</summary>
     public bool HasUnsafeWrapPanelOrientationSource
     {
