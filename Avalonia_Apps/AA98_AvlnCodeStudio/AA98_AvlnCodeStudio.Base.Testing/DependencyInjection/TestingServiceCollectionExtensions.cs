@@ -1,5 +1,6 @@
 using AA98_AvlnCodeStudio.Base.Testing.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System;
 
 namespace AA98_AvlnCodeStudio.Base.Testing.DependencyInjection;
@@ -36,6 +37,25 @@ public static class TestingServiceCollectionExtensions
         services.AddSingleton<DotNetTestDiscoveryService>();
         services.AddSingleton<ITestDiscoveryService>(provider => provider.GetRequiredService<DotNetTestDiscoveryService>());
         services.AddSingleton<ITestCaseExecutionService>(provider => provider.GetRequiredService<DotNetTestDiscoveryService>());
+        return services;
+    }
+
+    /// <summary>
+    /// Explicitly opts discovery and selected-case execution into Microsoft.Testing.Platform server mode.
+    /// This does not change the default whole-project test execution service.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same service collection instance.</returns>
+    public static IServiceCollection AddCodeStudioMtpServerModeTesting(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.RemoveAll<ITestDiscoveryService>();
+        services.RemoveAll<ITestCaseExecutionService>();
+        services.RemoveAll<ITestCaseDebugExecutionService>();
+        services.AddSingleton<MtpServerModeTestService>();
+        services.AddSingleton<ITestDiscoveryService>(provider => provider.GetRequiredService<MtpServerModeTestService>());
+        services.AddSingleton<ITestCaseExecutionService>(provider => provider.GetRequiredService<MtpServerModeTestService>());
         return services;
     }
 }

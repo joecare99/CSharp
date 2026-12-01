@@ -134,7 +134,33 @@ Paths are relative to the project directory. Absolute paths, `.`/`..` path segme
 
 Adapter paths are deduplicated case-insensitively on Windows and case-sensitively on other platforms. On a case-insensitive filesystem mounted on Linux, different spellings of the same path may therefore both be passed to VSTest.
 
-Discovery, single-case execution and debugging use VSTest; Microsoft.Testing.Platform (MTP)-only projects are not supported. Run those projects using their MTP runner, or configure a VSTest adapter for a VSTest-compatible project.
+The default `DotNetTestDiscoveryService` continues to use VSTest; it does not switch runners based on project inspection. MTP-only applications remain unsupported by that default path. In Workbench, the unchecked-by-default MTP server-mode option explicitly selects the bounded discovery and selected-case path for the current session; switching clears cases and cancels outstanding case actions. Selected cases are routed by provider identity and MTP case debugging is disabled. Whole-project and method-filter actions are unchanged. No runner is selected automatically. Workbench registers the concrete MTP service alongside the default VSTest interfaces.
+
+Other consumers may call `AddCodeStudioMtpServerModeTesting()` after the existing testing registration, or use `MtpServerModeTestService` directly. That opt-in replaces discovery and selected-case execution registrations, not whole-project `ITestExecutionService`, and removes the debugger service because server-mode debugger attach is not implemented.
+
+The Workbench opt-in is covered by controlled ViewModel and registration tests,
+not an end-to-end rendered UI test. On December 1, 2026, the focused
+`MtpServerModeTestServiceTests` passed **16/16** on WSL Ubuntu 26.04 with .NET
+SDK 10.0.404 after `bash tools/build/dotnet-isolated.sh restore` and an
+isolated net10.0 test run. Warnings included existing NU1701 and net8/net9
+framework-support notices. An earlier isolated test-project compilation
+reported 84 missing-reference/type errors and ran 0 tests; the cause of that
+attempt is unproven, and a later wrapper-based run passed. This is focused
+Linux test evidence only, not full-project or release acceptance.
+
+### Opt-in Microsoft.Testing.Platform server-mode subset
+
+The opt-in client uses the official, versioned `Microsoft.Testing.Platform.ServerMode.Client.Sources` 2.5.3 package. It compiles the package's documented source-only client into this component and uses its typed JSON-RPC API for capability negotiation, discovery, selected-case execution, cancellation, test-node updates and server errors. No CLI text or `.deps.json` data is used as a protocol or to select this path.
+
+The supported subset is deliberately limited:
+
+- The caller explicitly selects this service for a built MTP test application; no automatic MTP detection or default change occurs. Provide the application assembly path and project directory.
+- Discovery returns MTP action nodes with opaque, non-empty UIDs. The UID is preserved exactly in `DiscoveredTestCase.Id`, and `Provider` identifies the MTP identity namespace. Display names and optional source locations are carried through. VSTest executor and fully qualified-name fields are not synthesized from MTP data.
+- Selected execution re-discovers the application, requires exactly one matching action UID, then sends only that UID to the structured server client. The selected case must carry the MTP provider marker and belong to the same application path.
+- Request cancellation is passed to the source client so it can issue protocol cancellation. A missing final selected-node state is an error, never a successful or empty result. Failed, error, timed-out, skipped and canceled states are mapped to the existing result model; every server error log fails the operation, with a fixed diagnostic when its message is empty, and JSON-RPC/client exceptions are exposed as `MtpServerModeException` (including the structured server error code when available).
+- No complete-project run, debugger attach, test filtering, arbitrary metadata mapping or attachment handling is provided. MTP discovery/run support, UID stability and source metadata remain dependent on the test framework. Do not mix MTP cases with VSTest case execution.
+
+`MtpServerModeTestServiceTests` covers opaque identity, exact selected UID, cancellation, structured errors/failures and incomplete results with focused fakes. It also builds a minimal MSTest/MTP application and exercises real server-mode discovery and selected execution. This fixture validates only that application and framework combination; it is not acceptance for every MTP framework, runtime, test tree or server capability set.
 
 Before single-case execution, rediscovery must match exactly one case by adapter ID, executor URI, source and fully qualified name. The returned result must match the same identity; display names may differ. Missing, ambiguous or mismatched cases are rejected rather than attributed to the selection.
 
@@ -437,7 +463,7 @@ intermediate DLL path reproduced MSB3030 with the SDK 11 compiler.
 
 The diagnostic reads the adjacent `.deps.json` (up to 16 MiB), selecting only the target named by `runtimeTarget.name`. It recognizes a `Microsoft.Testing.Platform/<version>` library whose `runtime` contains `Microsoft.Testing.Platform.dll` either as a root-level name or as the final path component. It also reports a possible RID-specific asset when `runtimeTargets` contains that DLL with `assetType` set to `runtime` and a nonempty `rid`. It does not resolve RID compatibility or establish whether that asset is selected. A missing adapter then produces an explicit diagnostic; if adapters exist but VSTest discovers no cases, discovery adds a warning with the same guidance. An asset in dependency metadata does not establish a direct assembly reference or prove that a project is MTP-only: VSTest discovery is still attempted when adapters exist, and nonempty results are unchanged.
 
-Missing, unreadable, malformed, oversized or inconclusive metadata leaves existing VSTest behavior unchanged. Dependency-only references are not recognized; the diagnostic cannot detect every MTP-only project. No MTP execution is provided.
+Missing, unreadable, malformed, oversized or inconclusive metadata leaves existing VSTest behavior unchanged. Dependency-only references are not recognized; the diagnostic cannot detect every MTP-only project. The diagnostic does not select or execute MTP.
 
 ### Selected-case workbench lifecycle
 

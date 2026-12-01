@@ -1,7 +1,7 @@
 namespace AA98_AvlnCodeStudio.Base.Testing.Models;
 
 /// <summary>
-/// A test case reported by a VSTest adapter. Its identity is adapter-defined.
+/// A test case reported by a test runner. Its identity belongs to the provider namespace.
 /// </summary>
 public sealed record DiscoveredTestCase(
     string Id,
@@ -10,4 +10,10 @@ public sealed record DiscoveredTestCase(
     string FullyQualifiedName,
     string DisplayName,
     string? CodeFilePath,
-    int? LineNumber);
+    int? LineNumber)
+{
+    /// <summary>
+    /// Gets the provider that owns this case identity.
+    /// </summary>
+    public TestCaseProvider Provider { get; init; }
+}
