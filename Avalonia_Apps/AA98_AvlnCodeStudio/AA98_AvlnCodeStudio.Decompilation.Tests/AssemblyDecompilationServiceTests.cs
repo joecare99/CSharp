@@ -239,8 +239,9 @@ public sealed class AssemblyDecompilationServiceTests
     {
         public TemporaryDirectory()
         {
-            string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, ".."));
-            Path = System.IO.Path.Combine(root, "decompilation-test-artifacts", Guid.NewGuid().ToString("N"));
+            Path = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "decompilation-test-artifacts-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path);
         }
 
@@ -249,13 +250,6 @@ public sealed class AssemblyDecompilationServiceTests
         public void Dispose()
         {
             Directory.Delete(Path, recursive: true);
-            try
-            {
-                Directory.Delete(System.IO.Path.GetDirectoryName(Path)!);
-            }
-            catch (IOException)
-            {
-            }
         }
     }
 }
