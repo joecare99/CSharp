@@ -267,6 +267,39 @@ not a pass.
 - The isolated WSLg/Linux .NET 10 solution run completed with 745 passed,
   7 skipped, and 0 failed tests across the same five test assemblies. Its
   artifacts were written under a separate `/tmp` root.
+- On December 1, 2026, the focused `MtpServerModeTestServiceTests` passed
+  16/16 on WSL Ubuntu 26.04 with .NET SDK 10.0.404 after isolated restore and
+  a net10.0 test run through the Linux wrapper. Warnings included existing
+  NU1701 and net8/net9 framework-support notices. An earlier isolated
+  test-project compilation reported 84 missing-reference/type errors and ran
+  0 tests; the cause is unproven. This focused result does not establish
+  full-project or release acceptance. VSTest remains the default and MTP is
+  explicit opt-in; only discovery and selected-case execution are supported.
+  MTP debugging and full-project execution are not established.
+- The unfiltered net10 solution reruns on December 1, 2026 did not pass:
+  Windows 10.0.19045 / SDK 11.0.100 reported 1,262 passed, 28 failed and
+  16 skipped; WSL Ubuntu 26.04.1 / SDK 10.0.404 reported 1,279 passed,
+  10 failed and 21 skipped. Both runs reached seven test assemblies and
+  counted 32 unsuppressed NU1701 warning lines. The Windows 630-file
+  source-input hash changed during execution, so it is not stable-snapshot
+  acceptance. Linux failures included fixture/workspace assumptions, missing
+  `svn`, a capability expectation, dispatcher/render-interface failures and a
+  preview sequence failure; Windows failures included decompilation and main
+  test-project cases. See `findings.md` for captured names, details and
+  evidence limits. Neither run is a release pass.
+- Follow-up after fixture corrections: the unfiltered Windows/net10 solution
+  run on December 2, 2026 completed with **1,294 passed, 0 failed and
+  16 skipped** across seven assemblies. The combined fixture regression filter
+  passed 66/66 and the decompilation suite passed 21/21. The run used an
+  isolated artifact root and did not suppress warnings; 32 NU1701 warning
+  lines and existing framework-support notices remain. No before/after source
+  inventory was captured, so an immutable source snapshot is not established.
+  The matching WSL Ubuntu 26.04/net10 run started all seven assemblies but
+  ended without a final test summary; later WSL commands were blocked by
+  `Wsl/CallMsi/Install/ERROR_INSTALL_ALREADY_RUNNING` (1618). It is not a
+  Linux pass or failure, and the Linux artifact-root cleanup could not be
+  verified. The cross-platform release gate remains open; details and
+  transcripts are in `findings.md`.
 - Linux net8.0/net9.0 remain unverified; this WSL installation currently has
   only .NET 10 runtimes.
 - The Workbench architecture, MVVM, and project-settings desktop smokes exited

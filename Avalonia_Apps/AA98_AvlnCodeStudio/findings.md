@@ -475,15 +475,27 @@ Regressions cover literal validation, binding/resource expressions, namespace-qu
 
 Regression coverage includes literal defaults and validation, ambiguous source forms, preview behavior, and source undo/redo. Windows SDK 11.0.100/net10: **130** catalog/preview regressions and **4/4** focused tests passed. Targeted formatting passed; a broader Model check reported 254 pre-existing whitespace diagnostics in `AxamlPreviewService.cs:1756–2085`, outside the new code. Existing NU1701 and net8/net9 dependency-support warnings remain; no new compiler warnings were reported. Linux and physical accessibility were not tested. The owned artifact root was removed after confirming it was no longer in use.
 
-### MTP-only Test Explorer protocol assessment
+### Historical MTP-only Test Explorer protocol assessment (before client integration)
 
-The current testing component targets net8.0 and conditionally net9.0/net10.0, and references VSTest TranslationLayer 18.12.0. The test project uses Test SDK 18.12.0 and MSTest 4.5.3. The previously observed MTP 2.5.3 package graph is also represented by a public `Microsoft.Testing.Platform.ServerMode.Client.Sources` 2.5.3 package, but this client package is not currently referenced.
+At the time of this assessment, the testing component targeted net8.0 and conditionally net9.0/net10.0, and referenced VSTest TranslationLayer 18.12.0. The test project used Test SDK 18.12.0 and MSTest 4.5.3. The previously observed MTP 2.5.3 package graph was also represented by a public `Microsoft.Testing.Platform.ServerMode.Client.Sources` 2.5.3 package, but the client package had not yet been referenced.
 
 Official MTP server mode exposes a structured JSON-RPC client path for capability negotiation, discovery, opaque case UIDs, selected execution, cancellation, progress/results, optional source locations and structured errors. A bounded MTP-only discovery/run feature is therefore feasible as a separate protocol client, subject to runtime capability negotiation and per-framework validation. UID stability/filter honoring and source metadata depend on the test framework; missing identities or final results must be treated as incomplete, not successful. The public integration entrypoint is the source-client package, although its injected types are internal and require C# 12+. `dotnet test`'s `dotnettestcli` transport is SDK-internal and is not this supported third-party protocol; the existing VSTest bridge/TranslationLayer does not turn the current VSTest client into an MTP server-mode client.
 
-Integrated debugging is not established by protocol 1.0: debugger callbacks are reserved, and `--debug` waits before the client connection, while the 2.5.3 client launch helper returns only after connection. A separate PID/launch and attach lifecycle would need its own validation. No product code, package reference or target policy changed in this assessment; no MTP test execution was performed.
+Integrated debugging was not established by protocol 1.0: debugger callbacks are reserved, and `--debug` waits before the client connection, while the 2.5.3 client launch helper returns only after connection. A separate PID/launch and attach lifecycle would need its own validation. No product code, package reference or target policy changed during that assessment; MTP execution was not yet implemented or tested.
 
 Versioned references: [MTP 2.5.3 client API](https://github.com/microsoft/testfx/blob/v4.5.3/src/Platform/Microsoft.Testing.Platform.ServerMode.Client.Sources/Client/IMtpServerClient.cs#L11-L147), [server-mode protocol](https://github.com/microsoft/testfx/blob/v4.5.3/docs/mstest-runner-protocol/001-protocol-intro.md#L403-L540), [client error API](https://github.com/microsoft/testfx/blob/v4.5.3/src/Platform/Microsoft.Testing.Platform.ServerMode.Client.Sources/Client/MtpServerClientExceptions.cs#L47-L60), [framework request-filter contract](https://learn.microsoft.com/en-us/dotnet/core/testing/microsoft-testing-platform-architecture-test-framework#honor-request-filters), [server-mode integration guidance](https://learn.microsoft.com/en-us/dotnet/core/testing/microsoft-testing-platform-server-mode), and [VSTest bridge scope](https://learn.microsoft.com/en-us/dotnet/core/testing/microsoft-testing-platform-extensions-vstest-bridge).
+
+### Linux MTP client test acceptance — December 1, 2026
+
+On WSL Ubuntu 26.04 with .NET SDK 10.0.404, after the Linux-wrapper `restore`
+and an isolated net10.0 focused test run, `MtpServerModeTestServiceTests`
+passed **16/16**. Warnings included existing NU1701 and net8/net9
+framework-support notices. An earlier isolated
+test-project compilation reported 84 missing-reference/type errors and ran 0
+tests; its exact cause is unproven, and a later wrapper-based run passed. This
+does not establish full-project or release acceptance. VSTest remains the
+default; MTP is explicit opt-in and supports only discovery and selected-case
+execution. MTP debugging and full-project execution are not established.
 
 ### Nullable warning cleanup
 
@@ -494,3 +506,99 @@ An isolated targeted .NET 8 test/build passed with **46 tests**; the dialogs bui
 ### C# language-service regression check after parallel RAD changes
 
 The bounded review of completion, Quick Info, definition, signature-help entry points and open-buffer tests found no new reproducible language-service defect and made no product changes. Its first isolated test build ran while the RAD implementation was incomplete and reported `CS1061` at `AxamlPreviewControl.cs(556)` because `AxamlPreviewNode.HasUnsafeIsHitTestVisibleSource` had not yet landed. After the RAD task completed, the same focused net10 test invocation was repeated with a fresh artifact root and `--disable-build-servers`; the missing-member error was gone and **4 tests passed, 0 failed or skipped**. Existing NU1701 and net8/net9 TFM-support warnings remain. The exact owned artifact root was removed and verified absent. No commit.
+
+### Unfiltered net10 solution runs (2026-12-01)
+
+The full solution test runs were executed separately with the checked-in
+isolation wrappers and no warning suppression. Neither platform passed:
+
+* WSL Ubuntu 26.04.1 / .NET SDK 10.0.404: **1,279 passed, 10 failed,
+  21 skipped**, across seven test assemblies; exit 1. Captured failing cases:
+  `EarlierLoadCompletingAfterReselectionMustNotEraseDraft` (operation wait
+  timed out); `DesignerViewModel_ReportsCapabilitiesForSupportedAndUnknownControls`
+  (expected capability text did not include `PasswordChar`); three preview
+  tests (`PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSources`,
+  `ShapePreview_AppliesOnlyValidatedStaticStrokeDashArrays`, and
+  `ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwise`)
+  failed to locate `Avalonia.Platform.IPlatformRenderInterface`;
+  `ImagePreview_LiteralSourceLoadsOrFallsBackWithoutDynamicExecution` threw
+  `Sequence contains no elements`; two Git tests
+  (`GetStatusAsync_DiscoversRealRepositoryFromUnusualDirectories` and
+  `GetStatusAsync_PreservesRealGitPathsAndRenameDirection`) reported that
+  their fixture was not inside the workspace; the planning scaffolder test
+  could not locate the AA98 workspace root; and
+  `GetStatusAsync_ReadsCurrentSvnWorkingCopyWhenAvailable` could not start
+  `svn` because the executable was unavailable and the captured working
+  directory did not exist. The exception excerpts did not include useful stack
+  lines for every failure. The completed-run tool transcript remains at
+  `C:\Users\Mir\AppData\Local\Temp\1796156509613-copilot-tool-output-5876-5a6c4120-d5a5-429b-a52a-5dc47d68bb0d.txt`;
+  the isolated artifact root, including test results, was removed after the
+  run. The 32 NU1701 count is the number of captured `warning NU1701:` lines,
+  including repeated build/restore messages.
+* Windows 10.0.19045 / .NET SDK 11.0.100: **1,262 passed, 28 failed,
+  16 skipped**, across seven assemblies; exit 1. Seventeen failures were in
+  `AA98_AvlnCodeStudio.Decompilation.Tests` and eleven in
+  `AA98_AvlnCodeStudio.Tests`. The 630-file source-input inventory changed
+  from hash `2ea95364…` to `de0d70ec…` during the run; attribution was not
+  established, and the runner did not edit product files. This is not a
+  stable-source-snapshot acceptance result. The run root was removed after
+  its processes exited. Exact failing test names and follow-up are documented
+  below; this original run remains an unstable historical result.
+
+Both completed runs counted 32 NU1701 warning lines; no warnings were
+suppressed. A malformed earlier Linux invocation passed `/TestResults` as its
+results directory and captured `UnauthorizedAccessException` during results
+initialization. The directory was not inspected afterward, so its contents
+are unknown. Its transcript remains at
+`C:\Users\Mir\AppData\Local\Temp\1796156191179-copilot-tool-output-5876-5006d1a1-bde2-477d-8ee8-d84e9197f0ca.txt`.
+The successful-configuration Linux run's source inventory was unchanged
+before and after that run. Neither full-suite run is a release pass; focused
+test successes and historical suite counts do not override these failures.
+
+### net10 suite follow-up after fixture corrections (2026-12-02)
+
+The previously failing test fixtures were corrected without changing the
+product's reparse-point protection or external SVN behavior:
+
+* Git and planning fixtures use private temporary workspaces rather than
+  assuming the checkout is their root. Explorer preview tests use private
+  configuration roots and a matching explicit group ID, avoiding inherited
+  host configuration. The SVN integration fixture probes the client from a
+  valid temporary working directory and locates an actual `.svn` ancestor;
+  it remains inconclusive when no client or working copy is available.
+* Avalonia preview tests execute dispatcher-bound controls in isolated test
+  hosts. Decompilation tests use private output roots; the product's deliberate
+  rejection of reparse-point roots was not relaxed. The configuration race
+  fixture waits for the selected section to be ready before asserting draft
+  preservation.
+* A helper-scope syntax error in the first SVN fixture edit was corrected.
+  The next focused run exposed that the explorer fixture passed an empty group
+  ID alongside a configured group root; it now uses an isolated nonempty ID.
+
+After those corrections, the combined Windows/net10 focused regression filter
+passed **66/66**. The separate decompilation component suite passed **21/21**.
+The targeted whitespace check passed for the two changed test files.
+
+An unfiltered Windows solution test run then completed across all seven
+assemblies: **1,294 passed, 0 failed, 16 skipped**, exit 0, using SDK
+11.0.100 and a private `HostArtifactRoot`. No source changes were made by this
+run, but no before/after source inventory was captured, so this is not evidence
+of an immutable source snapshot. It emitted 32 `NU1701` warning lines and
+net8/net9 framework-support notices from the dependency graph; no warnings were
+suppressed. Transcript:
+`C:\Users\Mir\AppData\Local\Temp\1796158738548-copilot-tool-output-5876-74314b59-ef9a-4924-a35a-d253f9e7d9ff.txt`.
+The Windows run root was checked for active processes after completion.
+
+The corresponding isolated WSL Ubuntu 26.04/net10 solution run restored and
+started all seven assemblies, but its captured output ended after launching
+`AA98_AvlnCodeStudio.Tests` without a final result summary. Subsequent WSL
+commands failed with `Wsl/CallMsi/Install/ERROR_INSTALL_ALREADY_RUNNING`
+(1618), so the test process outcome and Linux artifact-root cleanup could not
+be verified. Do not count this as a Linux pass or failure. Transcript:
+`C:\Users\Mir\AppData\Local\Temp\1796159977325-copilot-tool-output-5876-fb1efe8f-0072-46b6-af35-3eb9363fe9c3.txt`.
+
+The December 1 Windows/Linux full-suite failures remain valid for their
+respective source snapshots; the passing Windows rerun does not establish a
+cross-platform or release pass. Linux net10 must be rerun when WSL is
+available, and the Release Acceptance, physical accessibility, and Windows
+DAP gates remain open.
