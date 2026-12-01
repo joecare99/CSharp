@@ -19,6 +19,7 @@ using AA98_AvlnCodeStudio.Model.Documents;
 using AA98_AvlnCodeStudio.Model.Workspaces;
 using AA98_AvlnCodeStudio.Planning.Core.Services;
 using AA98_AvlnCodeStudio.UI.Components;
+using AA98_AvlnCodeStudio.UI.DependencyInjection;
 using AA98_AvlnCodeStudio.UI.Controls;
 using AA98_AvlnCodeStudio.UI.Services;
 using AA98_AvlnCodeStudio.UI.ViewModels;
@@ -26,9 +27,9 @@ using Avalonia;
 using Avalonia.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NSubstitute;
+using Microsoft.Extensions.DependencyInjection;
 #if NET10_0
 using AA98_AvlnCodeStudio.Building.Workbench.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection;
 #endif
 
 namespace AA98_AvlnCodeStudio.Tests.Engineering;
@@ -68,7 +69,7 @@ public sealed class ProjectWorkflowViewModelTests
         return ready.Task;
     });
 
-    private static async Task RunDebugTestsIsolatedAsync(string methodName)
+    private static async Task RunDebugTestsIsolatedAsync(string methodName, int expectedCount = 5)
     {
         string resultsDirectory = Path.Combine(AppContext.BaseDirectory, $"workflow-debug-results-{Guid.NewGuid():N}");
         Directory.CreateDirectory(resultsDirectory);
@@ -113,7 +114,7 @@ public sealed class ProjectWorkflowViewModelTests
             Assert.IsTrue(File.Exists(trxPath), result);
             var results = XDocument.Load(trxPath).Descendants()
                 .Where(element => element.Name.LocalName == "UnitTestResult").ToArray();
-            Assert.AreEqual(5, results.Length, result);
+            Assert.AreEqual(expectedCount, results.Length, result);
             Assert.IsTrue(results.All(element => (string?)element.Attribute("outcome") == "Passed"), result);
         }
         finally
@@ -550,6 +551,130 @@ public sealed class ProjectWorkflowViewModelTests
         await operation;
         Assert.AreEqual(0, vm.TestMethodCandidates.Count);
         Assert.IsNull(vm.ProjectInspection);
+    }
+
+    [TestMethod]
+    public void TestExplorer_RegistersMtpAlongsideDefaultVSTest()
+    {
+        using ServiceProvider provider = new ServiceCollection().AddCodeStudioFoundation().BuildServiceProvider();
+        Assert.IsInstanceOfType<DotNetTestDiscoveryService>(provider.GetRequiredService<ITestDiscoveryService>());
+        Assert.IsInstanceOfType<DotNetTestDiscoveryService>(provider.GetRequiredService<ITestCaseExecutionService>());
+        Assert.IsNotNull(provider.GetRequiredService<MtpServerModeTestService>());
+    }
+
+    [TestMethod]
+    public async Task TestExplorer_ExplicitMtpDiscoveryAndProviderBasedExecution()
+    {
+        if (OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+        {
+            Assert.Inconclusive("The Avalonia editor requires a graphical display.");
+        }
+        if (Environment.GetEnvironmentVariable(IsolatedDebugProcessVariable) != "1")
+        {
+            await RunDebugTestsIsolatedAsync(nameof(TestExplorer_ExplicitMtpDiscoveryAndProviderBasedExecution), expectedCount: 1);
+            return;
+        }
+        await DebugUiReady.Value.WaitAsync(TimeSpan.FromSeconds(20));
+        await Dispatcher.UIThread.InvokeAsync(TestExplorerMtpCoreAsync);
+    }
+
+    private static async Task TestExplorerMtpCoreAsync()
+    {
+        using Fixture fixture = await Fixture.CreateAsync(useOutputDirectory: true, debugCase: true);
+        MainWindowViewModel vm = fixture.ViewModel;
+        vm.SelectedWorkflowProject = vm.Workspace!.Projects[1];
+        await vm.InspectSelectedProjectCommand.ExecuteAsync(null);
+        DiscoveredTestCase vstest = new("v", "executor", "assembly", "Example.V", "VSTest", null, null);
+        DiscoveredTestCase mtp = new("opaque", "", "assembly", "", "MTP", null, null)
+        {
+            Provider = TestCaseProvider.MicrosoftTestingPlatformServerMode,
+        };
+        fixture.Discovery.DiscoverAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new TestDiscoveryResult([vstest], [])));
+        fixture.MtpDiscovery.DiscoverAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new TestDiscoveryResult([mtp], ["MTP warning"])));
+        fixture.MtpCaseExecution.RunCaseAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DiscoveredTestCase>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new TestRunSummary()));
+
+        Assert.IsFalse(vm.UseMtpTestRunner);
+        await vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
+        Assert.AreSame(vstest, vm.DiscoveredTestCases.Single());
+        vm.SelectedDiscoveredTestCase = vstest;
+        Assert.IsTrue(vm.DebugDiscoveredTestCaseCommand.CanExecute(null));
+        vm.UseMtpTestRunner = true;
+        Assert.AreEqual(0, vm.DiscoveredTestCases.Count);
+        Assert.IsNull(vm.SelectedDiscoveredTestCase);
+        Assert.IsNotNull(vm.ProjectInspection);
+        await vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
+        Assert.AreSame(mtp, vm.DiscoveredTestCases.Single());
+        StringAssert.Contains(vm.ProjectWorkflowStatus, "MTP warning");
+        vm.SelectedDiscoveredTestCase = mtp;
+        Assert.IsFalse(vm.DebugDiscoveredTestCaseCommand.CanExecute(null));
+        await vm.DebugDiscoveredTestCaseCommand.ExecuteAsync(null);
+        await vm.RunDiscoveredTestCaseCommand.ExecuteAsync(null);
+        _ = fixture.MtpCaseExecution.Received(1).RunCaseAsync(
+            vm.ProjectInspection!.TargetPath!, Path.GetDirectoryName(fixture.SecondProject)!, mtp, Arg.Any<CancellationToken>());
+        _ = fixture.CaseExecution.DidNotReceive().RunCaseAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DiscoveredTestCase>(), Arg.Any<CancellationToken>());
+        _ = ((ITestCaseDebugExecutionService)fixture.CaseExecution).DidNotReceive().DebugCaseAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DiscoveredTestCase>(),
+            Arg.Any<Func<int, CancellationToken, Task<IAsyncDisposable>>>(), Arg.Any<CancellationToken>());
+
+        vm.UseMtpTestRunner = false;
+        Assert.AreEqual(0, vm.DiscoveredTestCases.Count);
+        vm.DiscoveredTestCases.Add(mtp);
+        vm.SelectedDiscoveredTestCase = mtp;
+        await vm.RunDiscoveredTestCaseCommand.ExecuteAsync(null);
+        _ = fixture.MtpCaseExecution.Received(2).RunCaseAsync(
+            Arg.Any<string>(), Arg.Any<string>(), mtp, Arg.Any<CancellationToken>());
+        Assert.IsFalse(vm.DebugDiscoveredTestCaseCommand.CanExecute(null));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task TestExplorer_RunnerChangeDiscardsLateMtpDiscoveryOrRun(bool run)
+    {
+        using Fixture fixture = await Fixture.CreateAsync();
+        MainWindowViewModel vm = fixture.ViewModel;
+        vm.SelectedWorkflowProject = vm.Workspace!.Projects[1];
+        await vm.InspectSelectedProjectCommand.ExecuteAsync(null);
+        vm.UseMtpTestRunner = true;
+        DiscoveredTestCase mtp = new("opaque", "", "assembly", "", "MTP", null, null)
+        {
+            Provider = TestCaseProvider.MicrosoftTestingPlatformServerMode,
+        };
+        TaskCompletionSource<bool> entered = NewCompletion<bool>();
+        TaskCompletionSource<TestDiscoveryResult> discovery = NewCompletion<TestDiscoveryResult>();
+        TaskCompletionSource<TestRunSummary> execution = NewCompletion<TestRunSummary>();
+        fixture.MtpDiscovery.DiscoverAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => { entered.TrySetResult(true); return discovery.Task; });
+        fixture.MtpCaseExecution.RunCaseAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DiscoveredTestCase>(), Arg.Any<CancellationToken>())
+            .Returns(_ => { entered.TrySetResult(true); return execution.Task; });
+        if (run)
+        {
+            vm.DiscoveredTestCases.Add(mtp);
+            vm.SelectedDiscoveredTestCase = mtp;
+        }
+        Task operation = run ? vm.RunDiscoveredTestCaseCommand.ExecuteAsync(null) : vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        vm.UseMtpTestRunner = false;
+        string status = vm.ProjectWorkflowStatus;
+        if (run)
+        {
+            execution.SetResult(new TestRunSummary { Outcome = TestRunOutcome.Passed });
+        }
+        else
+        {
+            Assert.IsTrue(vm.AdapterDiscoveryCancellationPending);
+            discovery.SetResult(new TestDiscoveryResult([mtp], ["stale"]));
+        }
+        await operation;
+        Assert.AreEqual(status, vm.ProjectWorkflowStatus);
+        Assert.AreEqual(0, vm.DiscoveredTestCases.Count);
+        Assert.AreEqual(0, vm.ProjectTestResults.Count);
+        Assert.IsFalse(vm.ProjectWorkflowBusy);
+        Assert.IsFalse(vm.AdapterDiscoveryCancellationPending);
     }
 
     [TestMethod]
@@ -1738,6 +1863,8 @@ public sealed class ProjectWorkflowViewModelTests
                 .Returns(Task.FromResult(new DebugSessionInfo { SessionId = "session", State = DebugSessionState.Running }));
             RuntimeBuilder = Substitute.For<IProjectRuntimeBuilder>();
             Discovery = Substitute.For<ITestDiscoveryService>();
+            MtpDiscovery = Substitute.For<ITestDiscoveryService>();
+            MtpCaseExecution = Substitute.For<ITestCaseExecutionService>();
             CaseExecution = debugCase
                 ? Substitute.For<ITestCaseExecutionService, ITestCaseDebugExecutionService>()
                 : Substitute.For<ITestCaseExecutionService>();
@@ -1764,7 +1891,9 @@ public sealed class ProjectWorkflowViewModelTests
                 projectTargetResolver: Resolver,
                 projectRuntimeBuilder: RuntimeBuilder,
                 testDiscoveryService: Discovery,
-                testCaseExecutionService: CaseExecution);
+                testCaseExecutionService: CaseExecution,
+                mtpTestService: MtpDiscovery,
+                mtpCaseExecutionService: MtpCaseExecution);
         }
 
         public string Root { get; }
@@ -1779,6 +1908,8 @@ public sealed class ProjectWorkflowViewModelTests
         public IProjectRuntimeBuilder RuntimeBuilder { get; }
         public ITestDiscoveryService Discovery { get; }
         public ITestCaseExecutionService CaseExecution { get; }
+        public ITestDiscoveryService MtpDiscovery { get; }
+        public ITestCaseExecutionService MtpCaseExecution { get; }
         public MainWindowViewModel ViewModel { get; }
 
         public static async Task<Fixture> CreateAsync(bool useOutputDirectory = false, bool debugCase = false)

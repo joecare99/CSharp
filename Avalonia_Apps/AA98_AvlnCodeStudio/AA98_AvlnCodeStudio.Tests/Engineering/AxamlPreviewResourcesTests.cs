@@ -24,12 +24,12 @@ namespace AA98_AvlnCodeStudio.Tests.Engineering;
 [TestClass]
 public sealed class AxamlPreviewResourcesTests
 {
-    private const string IsolatedFontStretchProcessVariable = "AA98_FONTSTRETCH_UI_ISOLATED";
+    private const string IsolatedPreviewProcessVariable = "AA98_PREVIEW_UI_ISOLATED";
 
     [ClassInitialize]
     public static void Initialize(TestContext _)
     {
-        if (Environment.GetEnvironmentVariable(IsolatedFontStretchProcessVariable) != "1")
+        if (Environment.GetEnvironmentVariable(IsolatedPreviewProcessVariable) != "1")
         {
             return;
         }
@@ -189,7 +189,12 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
-    public void PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSources()
+    public Task PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSources()
+        => RunPreviewOnUiThreadAsync(
+            PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSourcesCore,
+            nameof(PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSources));
+
+    private static void PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSourcesCore()
     {
         AxamlPreviewService service = new();
         AxamlControlCapability capability = AxamlControlCatalog.All.Single(
@@ -253,7 +258,12 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
-    public void ShapePreview_AppliesOnlyValidatedStaticStrokeDashArrays()
+    public Task ShapePreview_AppliesOnlyValidatedStaticStrokeDashArrays()
+        => RunPreviewOnUiThreadAsync(
+            ShapePreview_AppliesOnlyValidatedStaticStrokeDashArraysCore,
+            nameof(ShapePreview_AppliesOnlyValidatedStaticStrokeDashArrays));
+
+    private static void ShapePreview_AppliesOnlyValidatedStaticStrokeDashArraysCore()
     {
         AxamlPreviewService service = new();
         foreach (string shapeType in new[] { "Ellipse", "Line", "Polygon", "Polyline" })
@@ -292,7 +302,12 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
-    public void ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwise()
+    public Task ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwise()
+        => RunPreviewOnUiThreadAsync(
+            ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwiseCore,
+            nameof(ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwise));
+
+    private static void ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwiseCore()
     {
         AxamlPreviewService service = new();
         double defaultOffset = new Avalonia.Controls.Shapes.Ellipse().StrokeDashOffset;
@@ -618,7 +633,7 @@ public sealed class AxamlPreviewResourcesTests
 
     private static async Task RunPreviewOnUiThreadAsync(Action test, string methodName)
     {
-        if (Environment.GetEnvironmentVariable(IsolatedFontStretchProcessVariable) == "1")
+        if (Environment.GetEnvironmentVariable(IsolatedPreviewProcessVariable) == "1")
         {
             await Dispatcher.UIThread.InvokeAsync(test);
             return;
@@ -634,7 +649,7 @@ public sealed class AxamlPreviewResourcesTests
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            start.Environment[IsolatedFontStretchProcessVariable] = "1";
+            start.Environment[IsolatedPreviewProcessVariable] = "1";
             start.ArgumentList.Add("vstest");
             start.ArgumentList.Add(typeof(AxamlPreviewResourcesTests).Assembly.Location);
             start.ArgumentList.Add($"--TestCaseFilter:FullyQualifiedName={typeof(AxamlPreviewResourcesTests).FullName}.{methodName}");
@@ -1825,7 +1840,12 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
-    public void ImagePreview_LiteralSourceLoadsOrFallsBackWithoutDynamicExecution()
+    public Task ImagePreview_LiteralSourceLoadsOrFallsBackWithoutDynamicExecution()
+        => RunPreviewOnUiThreadAsync(
+            ImagePreview_LiteralSourceLoadsOrFallsBackWithoutDynamicExecutionCore,
+            nameof(ImagePreview_LiteralSourceLoadsOrFallsBackWithoutDynamicExecution));
+
+    private static void ImagePreview_LiteralSourceLoadsOrFallsBackWithoutDynamicExecutionCore()
     {
         _ = System.Reflection.Assembly.Load("AA98_AvlnCodeStudio.UI");
         AxamlPreviewNode loaded = new AxamlPreviewService().Parse(

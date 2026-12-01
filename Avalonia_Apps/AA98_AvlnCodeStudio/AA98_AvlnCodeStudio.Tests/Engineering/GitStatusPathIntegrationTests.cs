@@ -17,13 +17,7 @@ public sealed class GitStatusPathIntegrationTests
     [TestMethod]
     public async Task GetStatusAsync_DiscoversRealRepositoryFromUnusualDirectories()
     {
-        DirectoryInfo? projectRoot = new(Environment.CurrentDirectory);
-        while (projectRoot is not null && !File.Exists(Path.Combine(projectRoot.FullName, "AA98_AvlnCodeStudio.slnx")))
-        {
-            projectRoot = projectRoot.Parent;
-        }
-        Assert.IsNotNull(projectRoot, "The fixture must run inside the workspace.");
-        string fixture = Path.Combine(projectRoot.FullName, ".git-root-fixture-" + Guid.NewGuid().ToString("N"));
+        string fixture = Path.Combine(Path.GetTempPath(), ".git-root-fixture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(fixture);
         try
         {
@@ -114,13 +108,7 @@ public sealed class GitStatusPathIntegrationTests
     [TestMethod]
     public async Task GetStatusAsync_PreservesRealGitPathsAndRenameDirection()
     {
-        DirectoryInfo? projectRoot = new(Environment.CurrentDirectory);
-        while (projectRoot is not null && !File.Exists(Path.Combine(projectRoot.FullName, "AA98_AvlnCodeStudio.slnx")))
-        {
-            projectRoot = projectRoot.Parent;
-        }
-        Assert.IsNotNull(projectRoot, "The fixture must run inside the workspace.");
-        string root = Path.Combine(projectRoot.FullName, ".git-status-fixture-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), ".git-status-fixture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

@@ -17,15 +17,18 @@ public sealed class ConfigAsyncReproTests
     [TestMethod]
     public async Task EarlierLoadCompletingAfterReselectionMustNotEraseDraft()
     {
-        var (config, sections, firstLoad) = Create();
-        config.SelectedSection = sections[1];
-        await WaitUntilAsync(() => config.PropertyEditor.Items.Count == 1);
-        config.SelectedSection = sections[0];
-        await WaitUntilAsync(() => config.PropertyEditor.Items.Count == 1);
+        var (config, sections, delayedLoad) = Create(delayFirstSystemLoad: false);
+        await WaitUntilAsync(() => config.IsSelectedSectionReady);
         Assert.IsTrue(config.PropertyEditor.Items.Single().PropertyItem.TrySetValue("new draft"));
         Assert.IsTrue(config.HasUnsavedChanges);
 
-        firstLoad.SetResult(new ConfigLayerSnapshot(ConfigLayer.System, []));
+        config.SelectedSection = sections[1];
+        await WaitUntilAsync(() => ReferenceEquals(config.SelectedSection, sections[1]) && config.IsBusy);
+        config.SelectedSection = sections[0];
+        Assert.IsTrue(config.IsSelectedSectionReady);
+        Assert.AreEqual("new draft", config.PropertyEditor.Items.Single().PropertyItem.Value);
+
+        delayedLoad.SetResult(new ConfigLayerSnapshot(ConfigLayer.System, []));
         await WaitUntilAsync(() => !config.IsBusy);
 
         Assert.AreEqual("new draft", config.PropertyEditor.Items.Single().PropertyItem.Value);
@@ -45,7 +48,10 @@ public sealed class ConfigAsyncReproTests
         Assert.AreEqual(string.Empty, config.OperationMessage);
     }
 
-    private static (ConfigUiViewModel, System.Collections.Generic.IReadOnlyList<global::Config.UI.IConfigUiSection>, TaskCompletionSource<ConfigLayerSnapshot>) Create()
+    private static (
+        ConfigUiViewModel,
+        System.Collections.Generic.IReadOnlyList<global::Config.UI.IConfigUiSection>,
+        TaskCompletionSource<ConfigLayerSnapshot>) Create(bool delayFirstSystemLoad = true)
     {
         ConfigSectionRegistry registry = new();
         registry.AddSection(Provider("First", 0));
@@ -58,7 +64,7 @@ public sealed class ConfigAsyncReproTests
         TaskCompletionSource<ConfigLayerSnapshot> firstLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int calls = 0;
         system.LoadAsync(Arg.Any<CancellationToken>()).Returns(_ =>
-            Interlocked.Increment(ref calls) == 1
+            Interlocked.Increment(ref calls) == (delayFirstSystemLoad ? 1 : 2)
                 ? firstLoad.Task
                 : Task.FromResult(new ConfigLayerSnapshot(ConfigLayer.System, [])));
         ConfigLayeredSettingsResolver resolver = new(registry, [system, user]);

@@ -62,7 +62,7 @@ public sealed class DecompilationWorkbenchTests
     [TestMethod]
     public async Task RealAssembly_ExplicitTypeProducesNavigableArtifact()
     {
-        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "decompile-test-" + Guid.NewGuid().ToString("N")));
+        string root = Path.Combine(Path.GetTempPath(), "decompile-test-" + Guid.NewGuid().ToString("N"));
         try
         {
             using DecompilationWorkbench workbench = new(new AssemblyDecompilationService(root));

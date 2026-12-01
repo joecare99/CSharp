@@ -14,9 +14,7 @@ public sealed class LocalPlanningProjectScaffolderTests
     public void Create_GeneratesPortableSdkProjectAndPreservesMarkdownItems()
     {
         string projectRoot = Path.Combine(
-            ResolveWorkspaceRoot(),
-            "artifacts",
-            OperatingSystem.IsWindows() ? "windows" : "linux",
+            Path.GetTempPath(),
             $"planning-scaffolder-test-{Guid.NewGuid():N}");
 
         try
@@ -107,19 +105,4 @@ public sealed class LocalPlanningProjectScaffolderTests
         return output + error;
     }
 
-    private static string ResolveWorkspaceRoot()
-    {
-        DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "AA98_AvlnCodeStudio.Tests", "AA98_AvlnCodeStudio.Tests.csproj")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException("The AA98_AvlnCodeStudio workspace root could not be located.");
-    }
 }

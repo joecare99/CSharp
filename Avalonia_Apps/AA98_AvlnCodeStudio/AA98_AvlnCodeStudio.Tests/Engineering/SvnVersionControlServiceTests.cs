@@ -162,7 +162,7 @@ public sealed class SvnVersionControlServiceTests
         try
         {
             _ = await new SvnCommandRunner().RunAsync(
-                Directory.GetCurrentDirectory(),
+                Path.GetTempPath(),
                 ["--version", "--quiet"]);
         }
         catch (Win32Exception)
@@ -170,20 +170,17 @@ public sealed class SvnVersionControlServiceTests
             Assert.Inconclusive("The SVN command-line client is not available for the integration test.");
         }
 
-        string? workingCopyPath = Directory.GetCurrentDirectory();
-        while (!string.IsNullOrWhiteSpace(workingCopyPath)
-            && !Directory.Exists(Path.Combine(workingCopyPath, ".svn")))
-        {
-            workingCopyPath = Path.GetDirectoryName(workingCopyPath);
-        }
+        string? configuredWorkspacePath = Environment.GetEnvironmentVariable("AVLN_SVN_WORKSPACE_PATH");
+        string? workingCopyPath = FindWorkingCopy(configuredWorkspacePath)
+            ?? FindWorkingCopy(Directory.GetCurrentDirectory());
 
         if (string.IsNullOrWhiteSpace(workingCopyPath))
         {
             Assert.Inconclusive("No SVN working copy is available for the integration test.");
         }
 
-        string? configuredWorkspacePath = Environment.GetEnvironmentVariable("AVLN_SVN_WORKSPACE_PATH");
-        bool includeChanges = Directory.Exists(configuredWorkspacePath);
+        bool includeChanges = Directory.Exists(configuredWorkspacePath)
+            && FindWorkingCopy(configuredWorkspacePath) is not null;
         SvnVersionControlService service = new(new SvnCommandRunner());
         VersionControlStatus status = await service.GetStatusAsync(new VersionControlStatusRequest
         {
@@ -201,6 +198,18 @@ public sealed class SvnVersionControlServiceTests
                     && change.ChangeKind != VersionControlChangeKind.Unknown),
                 status.HasLocalChanges);
         }
+
+    }
+
+    private static string? FindWorkingCopy(string? path)
+    {
+        DirectoryInfo? directory = Directory.Exists(path) ? new DirectoryInfo(path!) : null;
+        while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, ".svn")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName;
     }
 
     private sealed class FakeSvnCommandRunner(

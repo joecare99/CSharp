@@ -26,7 +26,7 @@ public sealed class ProjectExplorerPreviewTests
     [TestMethod]
     public async Task WorkspaceOpen_UsesSelectedSolutionAndPreservesExternalFileSelectionOnRefresh()
     {
-        string root = Path.Combine(Directory.GetCurrentDirectory(), $"SolutionExplorer-{Guid.NewGuid():N}");
+        string root = Path.Combine(Path.GetTempPath(), $"SolutionExplorer-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         try
         {
@@ -44,7 +44,13 @@ public sealed class ProjectExplorerPreviewTests
                 "<Solution><Project Path=\"app/App.csproj\" /></Solution>");
 
             ServiceCollection registrations = new();
-            App.ConfigureServices(registrations, static () => null, Path.Combine(root, "config"));
+            App.ConfigureServices(
+                registrations,
+                static () => null,
+                userConfigRoot: Path.Combine(root, "config"),
+                systemConfigRoot: Path.Combine(root, "system-config"),
+                groupConfigRoot: Path.Combine(root, "group-config"),
+                groupId: "isolated-test-group");
             registrations.AddSingleton<IAvaloniaEditorComponentFactory>(new TestEditorComponentFactory());
             registrations.AddSingleton<IVersionControlService, NullVersionControlService>();
             using ServiceProvider services = registrations.BuildServiceProvider();
