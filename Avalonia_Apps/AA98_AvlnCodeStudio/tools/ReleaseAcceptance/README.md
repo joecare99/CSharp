@@ -43,6 +43,32 @@ foreach ($framework in @('net8.0', 'net9.0')) {
 }
 ```
 
+### Older-target TestHost status — December 1, 2026
+
+The current isolated reproduction blocks net8.0 and net9.0 test acceptance:
+
+| Pinned SDK | Both older target frameworks |
+| --- | --- |
+| 11.0.100 | Normal restore/build/test exits before tests execute: VSTest protocol serialization throws `MissingMethodException` for `JsonObjectInfoValues<T>.set_ObjectCreator`. |
+| 10.0.403 | Build succeeds, but VSTest protocol negotiation times out after 90 seconds; no tests execute. Using this SDK with SDK 11 builds and `--no-build --no-restore` also timed out. |
+
+For each project and framework, pin the SDK to the exact version being checked
+and verify it with `dotnet --version`; the wrapper uses the selected `dotnet`.
+Use a fresh, unique absolute artifact root for each normal run:
+
+```powershell
+.\tools\build\dotnet-isolated.ps1 test <project> --framework <net8.0|net9.0> --verbosity quiet -p:HostArtifactRoot=<unique-root>
+```
+
+Replace the placeholders with a project, one framework, and its root. Installed
+target runtimes were 8.0.33 and 9.0.22. Both package graphs resolved Test
+SDK/TestHost/ObjectModel/TranslationLayer 18.12.0, MSTest 4.5.3,
+Microsoft.Testing.Platform 2.5.3, Hosting 11.0.0, and System.Text.Json 11.0.0.
+Normal runs emitted 25 warning lines: 20 NU1701, two Extensions 11.0.0 TFM
+support warnings, one CS8600, and two CS8603. No supported package-level fix
+has been validated. Build success is not test success; neither full
+older-target nor Linux older-target test release acceptance is established.
+
 For WSL/Linux, use the same wrapper and commands, for example:
 
 ```bash
@@ -234,9 +260,8 @@ not a pass.
   normal restore-and-test run succeeded.
 - Earlier Windows net8.0/net9.0 runs reported 711 passed and 5 skipped per
   framework, but those results were not reproduced with the subsequently
-  restored package graph. SDK 11 aborted during VSTest protocol negotiation;
-  SDK 10 timed out. See `findings.md` for the commands and graph details.
-  Current older-target runtime acceptance remains blocked.
+  restored package graph. See the current TestHost status above; older-target
+  test acceptance remains blocked.
 - .NET 8 and .NET 9 are end-of-support. Confirm the supported-target policy
   before release; a successful compatibility run would not change that status.
 - The isolated WSLg/Linux .NET 10 solution run completed with 745 passed,
