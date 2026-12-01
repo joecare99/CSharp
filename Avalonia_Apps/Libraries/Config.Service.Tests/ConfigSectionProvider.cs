@@ -8,7 +8,7 @@ public class ConfigSectionProvider : IConfigSectionProvider
     public string DisplayName { get; }
     public string? Description { get; }
     public int Order { get; }
-    public Type ModelType { get; }
+    public Type ModelType => typeof(object);
     public object CreateModel() => new();
 
     public ConfigSectionProvider(string name, string displayName, int order)

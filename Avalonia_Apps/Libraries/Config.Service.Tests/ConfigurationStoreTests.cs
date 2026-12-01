@@ -96,11 +96,11 @@ public class ConfigurationStoreTests
         await store.SaveAsync("Cache.ValueX", "cache-value");
 
         // Assert
-        var loadedValue1 = await store.LoadAsync<string>("Database.KeyA", null);
+        var loadedValue1 = await store.LoadAsync<string>("Database.KeyA", "fallback");
         Assert.AreEqual("value1", loadedValue1);
-        var loadedValue2 = await store.LoadAsync<string>("Database.KeyB", null);
+        var loadedValue2 = await store.LoadAsync<string>("Database.KeyB", "fallback");
         Assert.AreEqual("value2", loadedValue2);
-        var loadedValue3 = await store.LoadAsync<string>("Cache.ValueX", null);
+        var loadedValue3 = await store.LoadAsync<string>("Cache.ValueX", "fallback");
         Assert.AreEqual("cache-value", loadedValue3);
     }
 
@@ -120,7 +120,7 @@ public class ConfigurationStoreTests
         await store.SaveAsync("Sensitive.Test", model);
 
         // Act
-        var loaded = await store.LoadAsync<TestModel>("Sensitive.Test", null);
+        var loaded = await store.LoadAsync<TestModel>("Sensitive.Test", new TestModel());
 
         // Assert - Load works normally; masking is UI-side.
         Assert.AreEqual("secret123", loaded.Password);
@@ -265,8 +265,10 @@ public class ConfigurationStoreTests
     [TestMethod]
     public void AddConfigService_RejectsInvalidArguments()
     {
+        dynamic? nullServices = null;
+
         Assert.ThrowsExactly<ArgumentNullException>(() =>
-            ServiceCollectionExtensions.AddConfigService((IServiceCollection)null, "Vendor", "Application"));
+            ServiceCollectionExtensions.AddConfigService(nullServices, "Vendor", "Application"));
 
         Assert.ThrowsExactly<ArgumentException>(() =>
             new ServiceCollection().AddConfigService(string.Empty, "Application"));
@@ -282,12 +284,14 @@ public class ConfigurationStoreTests
     public void AddConfigSection_RejectsInvalidArguments()
     {
         var services = new ServiceCollection();
+        dynamic? nullServices = null;
+        dynamic? nullSection = null;
 
         Assert.ThrowsExactly<ArgumentNullException>(() =>
-            ServiceCollectionExtensions.AddConfigSection<TestConfig>((IServiceCollection)null, new ConfigSectionProvider("General", "General", 0)));
+            ServiceCollectionExtensions.AddConfigSection<TestConfig>(nullServices, new ConfigSectionProvider("General", "General", 0)));
 
         Assert.ThrowsExactly<ArgumentNullException>(() =>
-            services.AddConfigSection<TestConfig>((IConfigSectionProvider)null));
+            ServiceCollectionExtensions.AddConfigSection<TestConfig>(services, nullSection));
     }
 
     [TestMethod]
@@ -311,21 +315,21 @@ public class ConfigurationStoreTests
     [TestMethod]
     public async Task ConfigRootOverride_UsesVendorApplicationAndConfigSegments()
     {
-        var root = Environment.GetEnvironmentVariable("CONFIG_ROOT");
+        var root = GetTestRoot();
         var store = new JsonConfigStore(_mockRegistry, "Contoso", "PersistenceTests");
 
         await store.SaveAsync("General", new TestConfig { Server = "override" });
 
-        var expectedFile = Path.Combine(root!, "Contoso", "PersistenceTests", "config", "General.json");
+        var expectedFile = Path.Combine(root, "Contoso", "PersistenceTests", "config", "General.json");
         Assert.IsTrue(File.Exists(expectedFile));
     }
 
     [TestMethod]
     public async Task InvalidJson_ThrowsDiagnosticAndPreservesFile()
     {
-        var root = Environment.GetEnvironmentVariable("CONFIG_ROOT");
+        var root = GetTestRoot();
         var store = new JsonConfigStore(_mockRegistry, "Contoso", "PersistenceTests");
-        var path = Path.Combine(root!, "Contoso", "PersistenceTests", "config", "Invalid.json");
+        var path = Path.Combine(root, "Contoso", "PersistenceTests", "config", "Invalid.json");
         await File.WriteAllTextAsync(path, "{ invalid json");
 
         var fallback = new TestConfig { Server = "fallback" };
@@ -347,9 +351,9 @@ public class ConfigurationStoreTests
     [TestMethod]
     public async Task MissingProperties_UseModelDefaults()
     {
-        var root = Environment.GetEnvironmentVariable("CONFIG_ROOT");
+        var root = GetTestRoot();
         var store = new JsonConfigStore(_mockRegistry, "Contoso", "PersistenceTests");
-        var path = Path.Combine(root!, "Contoso", "PersistenceTests", "config", "Defaults.json");
+        var path = Path.Combine(root, "Contoso", "PersistenceTests", "config", "Defaults.json");
         await File.WriteAllTextAsync(path, "{\"server\":\"configured\"}");
 
         var loaded = await store.LoadAsync("Defaults", new TestConfig());
@@ -365,14 +369,25 @@ public class ConfigurationStoreTests
         var registry = new ConfigSectionRegistry();
         var store = new JsonConfigStore(registry, "Contoso", "PersistenceTests");
         var configService = new ConfigService(store, registry, "Contoso.PersistenceTests", "Contoso", "PersistenceTests");
-        var root = Environment.GetEnvironmentVariable("CONFIG_ROOT");
-        var path = Path.Combine(root!, "Contoso", "PersistenceTests", "config", "Contoso.PersistenceTests.General.json");
+        var root = GetTestRoot();
+        var path = Path.Combine(root, "Contoso", "PersistenceTests", "config", "Contoso.PersistenceTests.General.json");
         await File.WriteAllTextAsync(path, "{\"mode\":\"Unsupported\"}");
 
         InvalidDataException exception = await Assert.ThrowsExactlyAsync<InvalidDataException>(
             () => configService.GetEnumValueAsync<TestConfig, TestMode>("General", "Mode", TestMode.Manual));
 
         StringAssert.Contains(exception.Message, "invalid JSON");
+    }
+
+    private static string GetTestRoot()
+    {
+        var root = Environment.GetEnvironmentVariable("CONFIG_ROOT");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            throw new InvalidOperationException("The test configuration root has not been initialized.");
+        }
+
+        return root;
     }
 
     [TestMethod]
