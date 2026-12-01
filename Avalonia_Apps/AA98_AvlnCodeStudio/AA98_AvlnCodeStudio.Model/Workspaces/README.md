@@ -120,7 +120,7 @@ fixtures, static methods, or unsaved editor buffers. A candidate is a hint, not
 proof that a test adapter will discover or run it. Loading a project requires
 trusted MSBuild evaluation and restored dependencies.
 
-The separate **Build and Discover VSTest Cases** action builds the selected
+The separate **Build and Discover Test Cases** action defaults to VSTest and builds the selected
 project without restoring packages, finds the VSTest runner in the SDK selected
 for that project and loads adapter DLLs copied next to its target assembly.
 Additional project-relative adapters can be configured explicitly through
@@ -128,7 +128,7 @@ Additional project-relative adapters can be configured explicitly through
 It lists adapter-reported cases, including parameterized cases and their
 adapter-defined IDs, independently of source candidates and run results.
 Case IDs and qualified names are adapter-specific and are not assumed to be
-stable or valid filters. **Run Selected Adapter Case** rebuilds the project,
+stable or valid filters. **Run Selected Test Case** rebuilds the project,
 rediscovers the selected case, and executes the original adapter test object
 only when its identity matches exactly one current case. It refuses missing or
 ambiguous matches, reports a failure if the adapter returns a different number
@@ -146,10 +146,18 @@ changes cancel the debug run, stop its reported hosts and their child processes,
 and detach the debugger. Process termination is best-effort and can fail due to
 operating-system permissions or races.
 Only runners that launch the host and request debugger attach are supported.
-Adapters outside the project directory and Microsoft.Testing.Platform-only
-projects are not supported. Discovery can execute adapter code; build, discovery and
+Adapters outside the project directory are not supported. Discovery can execute adapter code; build, discovery and
 execution must only be used with trusted projects. Cancellation asks VSTest to
 cancel, but a stalled adapter or startup can delay completion.
+
+For an explicitly selected MTP server-mode test application, check **Use MTP
+server mode for discovery and selected cases**. This per-session choice is not
+persisted or inferred from the project; switching clears the discovered cases
+and cancels outstanding case actions. MTP discovery and selected execution use
+the server-mode client and its opaque case identity, not VSTest adapter identity.
+Debugging MTP cases is unavailable. Whole-project and method-filter test actions
+are unchanged and do not use this selection. See the Base.Testing README for
+the bounded MTP capabilities and limitations.
 
 An explicitly entered or selected fully qualified test method can be run with
 an exact VSTest `FullyQualifiedName` filter. Depending on the adapter, a
