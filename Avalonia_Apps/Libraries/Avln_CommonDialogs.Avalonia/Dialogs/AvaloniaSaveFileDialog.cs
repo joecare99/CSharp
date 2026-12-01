@@ -23,8 +23,10 @@ public sealed class AvaloniaSaveFileDialog : ISaveFileDialog
     public string? InitialFileName { get; set; }
     public bool OverwritePrompt { get; set; }
 
-    public IList<FileTypeFilter> MutableFilters { get; } = new List<FileTypeFilter>();
-    public IReadOnlyList<FileTypeFilter> Filters => MutableFilters as IReadOnlyList<FileTypeFilter>;
+    private readonly List<FileTypeFilter> _filters = new();
+
+    public IList<FileTypeFilter> MutableFilters => _filters;
+    public IReadOnlyList<FileTypeFilter> Filters => _filters;
 
     public ValueTask<string?> ShowAsync(object owner)
         => ShowInternalAsync(TopLevelOwner.From(owner));

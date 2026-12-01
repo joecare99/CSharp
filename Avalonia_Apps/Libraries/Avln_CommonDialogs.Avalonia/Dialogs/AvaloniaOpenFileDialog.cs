@@ -22,8 +22,10 @@ public sealed class AvaloniaOpenFileDialog : IOpenFileDialog
 
     public bool AllowMultiple { get; set; }
 
-    public IList<FileTypeFilter> MutableFilters { get; } = new List<FileTypeFilter>();
-    public IReadOnlyList<FileTypeFilter> Filters => MutableFilters as IReadOnlyList<FileTypeFilter>;
+    private readonly List<FileTypeFilter> _filters = new();
+
+    public IList<FileTypeFilter> MutableFilters => _filters;
+    public IReadOnlyList<FileTypeFilter> Filters => _filters;
 
     public ValueTask<IReadOnlyList<string>> ShowAsync(object owner)
         => ShowInternalAsync(TopLevelOwner.From(owner));
