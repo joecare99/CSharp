@@ -332,7 +332,12 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
-    public void SeparatorPreview_AppliesOnlySafeAppearanceLiterals()
+    public async Task SeparatorPreview_AppliesOnlySafeAppearanceLiterals()
+    {
+        await RunPreviewOnUiThreadAsync(SeparatorPreview_AppliesOnlySafeAppearanceLiteralsCore, nameof(SeparatorPreview_AppliesOnlySafeAppearanceLiterals));
+    }
+
+    private static void SeparatorPreview_AppliesOnlySafeAppearanceLiteralsCore()
     {
         Separator defaults = new();
         foreach ((string markup, bool valid) in new[]
@@ -487,7 +492,12 @@ public sealed class AxamlPreviewResourcesTests
     }
 
     [TestMethod]
-    public void TextBoxFontStretch_PreviewsOnlySafeNamedLiterals()
+    public async Task TextBoxFontStretch_PreviewsOnlySafeNamedLiterals()
+    {
+        await RunPreviewOnUiThreadAsync(TextBoxFontStretch_PreviewsOnlySafeNamedLiteralsCore, nameof(TextBoxFontStretch_PreviewsOnlySafeNamedLiterals));
+    }
+
+    private static void TextBoxFontStretch_PreviewsOnlySafeNamedLiteralsCore()
     {
         AxamlPreviewService service = new();
         FontStretch nativeDefault = new TextBox().FontStretch;
@@ -527,7 +537,7 @@ public sealed class AxamlPreviewResourcesTests
     [TestMethod]
     public async Task StyledControlsExposeAndPreviewFontStretch()
     {
-        await RunFontStretchPreviewOnUiThreadAsync(StyledControlsExposeAndPreviewFontStretchCore);
+        await RunPreviewOnUiThreadAsync(StyledControlsExposeAndPreviewFontStretchCore, nameof(StyledControlsExposeAndPreviewFontStretch));
     }
 
     private static void StyledControlsExposeAndPreviewFontStretchCore()
@@ -606,7 +616,7 @@ public sealed class AxamlPreviewResourcesTests
         }
     }
 
-    private static async Task RunFontStretchPreviewOnUiThreadAsync(Action test)
+    private static async Task RunPreviewOnUiThreadAsync(Action test, string methodName)
     {
         if (Environment.GetEnvironmentVariable(IsolatedFontStretchProcessVariable) == "1")
         {
@@ -627,7 +637,7 @@ public sealed class AxamlPreviewResourcesTests
             start.Environment[IsolatedFontStretchProcessVariable] = "1";
             start.ArgumentList.Add("vstest");
             start.ArgumentList.Add(typeof(AxamlPreviewResourcesTests).Assembly.Location);
-            start.ArgumentList.Add($"--TestCaseFilter:FullyQualifiedName={typeof(AxamlPreviewResourcesTests).FullName}.{nameof(StyledControlsExposeAndPreviewFontStretch)}");
+            start.ArgumentList.Add($"--TestCaseFilter:FullyQualifiedName={typeof(AxamlPreviewResourcesTests).FullName}.{methodName}");
             start.ArgumentList.Add("--logger:console;verbosity=normal");
             start.ArgumentList.Add($"--ResultsDirectory:{resultsDirectory}");
             using Process process = Process.Start(start)!;
@@ -648,7 +658,7 @@ public sealed class AxamlPreviewResourcesTests
                 {
                 }
                 await process.WaitForExitAsync();
-                Assert.Fail($"Timed out running {nameof(StyledControlsExposeAndPreviewFontStretch)} in the isolated test host.");
+                Assert.Fail($"Timed out running {methodName} in the isolated test host.");
             }
 
             string output = await outputTask + Environment.NewLine + await errorTask;
