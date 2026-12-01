@@ -575,6 +575,18 @@ public sealed class AxamlPreviewControl : ContentControl
             border.BorderBrush = borderBrush;
         }
 
+        if (node.BorderBoxShadow is { } boxShadow
+            && AxamlPropertyValueValidator.TryParseBoxShadow(boxShadow.Literal, out _))
+        {
+            try
+            {
+                border.BoxShadow = new BoxShadows(BoxShadow.Parse(boxShadow.Literal));
+            }
+            catch (FormatException)
+            {
+            }
+        }
+
         if (node.BorderBackgroundGradient is { } gradient)
         {
             border.Background = CreateGradient(gradient);
