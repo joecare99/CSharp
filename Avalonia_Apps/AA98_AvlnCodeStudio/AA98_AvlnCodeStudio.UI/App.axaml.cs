@@ -306,7 +306,8 @@ namespace AA98_AvlnCodeStudio.UI
                 serviceProvider.GetRequiredService<Configuration.WorkbenchSettingsRuntimeActivator>(),
                 serviceProvider.GetRequiredService<CredentialProviderCatalog>(),
                 testDiscoveryService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.ITestDiscoveryService>(),
-                testCaseExecutionService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.ITestCaseExecutionService>()));
+                testCaseExecutionService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.ITestCaseExecutionService>(),
+                mtpTestService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.MtpServerModeTestService>()));
             services.AddSingleton<MainWindow>(serviceProvider =>
                 new MainWindow(
                     serviceProvider.GetRequiredService<MainWindowViewModel>(),

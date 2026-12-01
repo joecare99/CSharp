@@ -64,6 +64,7 @@ public static class CodeStudioServiceCollectionExtensions
             _ => new AssemblyDecompilationService(AssemblyDecompilationService.GetDefaultArtifactRoot()));
         services.TryAddSingleton<IDecompilationAssemblyPicker, DecompilationAssemblyPicker>();
         services.AddCodeStudioTesting<DotNetTestExecutionService>();
+        services.AddSingleton<MtpServerModeTestService>();
         services.AddComponentMcpCommand<Commands.TestWorkspaceChatCommand>();
         services.AddSingleton<AA98_AvlnCodeStudio.Base.Debugging.Services.IDebugSessionService>(
             _ => new NetCoreDbgDebugSessionService());

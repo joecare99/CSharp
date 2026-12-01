@@ -245,6 +245,10 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            <CheckBox Content="{Binding UseMtpTestRunnerText}"
+                                      IsChecked="{Binding UseMtpTestRunner, Mode=TwoWay}"
+                                      IsEnabled="{Binding !ProjectWorkflowBusy}"
+                                      AutomationProperties.Name="{Binding UseMtpTestRunnerText}" />
                             <Button Content="{Binding DiscoverAdapterTestsCommandText}" Command="{Binding DiscoverAdapterTestsCommand}" />
                             <TextBlock Text="{Binding AdapterDiscoveryCancellationPendingText}"
                                        IsVisible="{Binding AdapterDiscoveryCancellationPending}"

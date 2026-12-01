@@ -179,16 +179,19 @@
     <value>Source candidates (not adapter-discovered cases)</value>
   </data>
   <data name="DiscoverAdapterTestsCommandText" xml:space="preserve">
-    <value>Build and Discover VSTest Cases</value>
+    <value>Build and Discover Test Cases</value>
+  </data>
+  <data name="UseMtpTestRunnerText" xml:space="preserve">
+    <value>Use MTP server mode for discovery and selected cases (debugging unavailable)</value>
   </data>
   <data name="AdapterDiscoveryCancellationPendingText" xml:space="preserve">
     <value>Cancellation requested for test discovery. Project actions remain unavailable until the discovery action returns. This does not confirm that all runner or testhost processes have exited.</value>
   </data>
   <data name="DiscoveredTestCasesLabelText" xml:space="preserve">
-    <value>Adapter-discovered cases</value>
+    <value>Discovered test cases</value>
   </data>
   <data name="RunDiscoveredTestCaseCommandText" xml:space="preserve">
-    <value>Run Selected Adapter Case</value>
+    <value>Run Selected Test Case</value>
   </data>
   <data name="DebugDiscoveredTestCaseCommandText" xml:space="preserve">
     <value>Debug Selected Case at Editor Caret</value>

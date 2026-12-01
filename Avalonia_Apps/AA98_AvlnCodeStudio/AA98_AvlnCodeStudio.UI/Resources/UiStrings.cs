@@ -139,6 +139,7 @@ public static class UiStrings
     public static string TestCandidatesLabelText => GetString(nameof(TestCandidatesLabelText));
 
     public static string DiscoverAdapterTestsCommandText => GetString(nameof(DiscoverAdapterTestsCommandText));
+    public static string UseMtpTestRunnerText => GetString(nameof(UseMtpTestRunnerText));
 
     public static string AdapterDiscoveryCancellationPendingText => GetString(nameof(AdapterDiscoveryCancellationPendingText));
 

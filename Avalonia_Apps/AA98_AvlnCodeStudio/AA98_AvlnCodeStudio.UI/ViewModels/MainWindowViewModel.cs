@@ -146,7 +146,9 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             IProjectTargetResolver? projectTargetResolver = null,
             IProjectRuntimeBuilder? projectRuntimeBuilder = null,
             ITestDiscoveryService? testDiscoveryService = null,
-            ITestCaseExecutionService? testCaseExecutionService = null)
+            ITestCaseExecutionService? testCaseExecutionService = null,
+            ITestDiscoveryService? mtpTestService = null,
+            ITestCaseExecutionService? mtpCaseExecutionService = null)
         {
             _editorWorkspace = editorWorkspace ?? new EditorDocumentWorkspace(editorComponent);
             _workspaceLoader = workspaceLoader ?? new CSharpWorkspaceLoader();
@@ -169,6 +171,10 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             _projectRuntimeBuilder = projectRuntimeBuilder ?? new DotNetProjectRuntimeBuilder();
             _testDiscoveryService = testDiscoveryService ?? new DotNetTestDiscoveryService();
             _testCaseExecutionService = testCaseExecutionService ?? new DotNetTestDiscoveryService();
+            _mtpTestDiscoveryService = mtpTestService ?? new MtpServerModeTestService();
+            _mtpTestCaseExecutionService = mtpCaseExecutionService
+                ?? mtpTestService as ITestCaseExecutionService
+                ?? new MtpServerModeTestService();
             _aiChatService = aiChatService;
             _aiSettings = aiSettings;
             _codeStudioSettings = codeStudioSettings;

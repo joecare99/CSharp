@@ -26,6 +26,8 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         private readonly IProjectRuntimeBuilder _projectRuntimeBuilder;
         private readonly ITestDiscoveryService _testDiscoveryService;
         private readonly ITestCaseExecutionService _testCaseExecutionService;
+        private readonly ITestDiscoveryService _mtpTestDiscoveryService;
+        private readonly ITestCaseExecutionService _mtpTestCaseExecutionService;
         private long _projectWorkflowRevision;
         private bool _updatingProjectInspection;
         private bool _projectActionInProgress;
@@ -50,6 +52,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         public string TestCandidatesCommandText => UiStrings.TestCandidatesCommandText;
         public string TestCandidatesLabelText => UiStrings.TestCandidatesLabelText;
         public string DiscoverAdapterTestsCommandText => UiStrings.DiscoverAdapterTestsCommandText;
+        public string UseMtpTestRunnerText => UiStrings.UseMtpTestRunnerText;
         public string AdapterDiscoveryCancellationPendingText => UiStrings.AdapterDiscoveryCancellationPendingText;
         public string DiscoveredTestCasesLabelText => UiStrings.DiscoveredTestCasesLabelText;
         public string RunDiscoveredTestCaseCommandText => UiStrings.RunDiscoveredTestCaseCommandText;
@@ -78,6 +81,9 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         [NotifyCanExecuteChangedFor(nameof(RunDiscoveredTestCaseCommand))]
         [NotifyCanExecuteChangedFor(nameof(DebugDiscoveredTestCaseCommand))]
         private DiscoveredTestCase? _selectedDiscoveredTestCase;
+
+        [ObservableProperty]
+        private bool _useMtpTestRunner;
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(BuildSelectedProjectCommand))]
@@ -141,6 +147,19 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         {
             RunDiscoveredTestCaseCommand.Cancel();
             DebugDiscoveredTestCaseCommand.Cancel();
+        }
+
+        partial void OnUseMtpTestRunnerChanged(bool value)
+        {
+            Interlocked.Increment(ref _projectWorkflowRevision);
+            CancelAdapterDiscovery();
+            RunDiscoveredTestCaseCommand.Cancel();
+            DebugDiscoveredTestCaseCommand.Cancel();
+            SelectedDiscoveredTestCase = null;
+            DiscoveredTestCases.Clear();
+            ProjectWorkflowStatus = value
+                ? "MTP server mode selected for discovery and selected-case execution; debugging is not supported."
+                : "VSTest selected for discovery and selected-case execution.";
         }
 
         partial void OnWorkflowConfigurationChanged(string value)
@@ -363,6 +382,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             ProjectTargetInspection approved = ProjectInspection!;
             CSharpWorkspace workspace = Workspace!;
             long revision = Interlocked.Read(ref _projectWorkflowRevision);
+            bool useMtp = UseMtpTestRunner;
             _adapterDiscoveryActive = true;
             SetProjectActionBusy(true);
             try
@@ -371,8 +391,8 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                 SelectedDiscoveredTestCase = null;
                 DiscoveredTestCases.Clear();
                 string assemblyPath = await PrepareTestAssemblyAsync(approved, context, workspace, revision, cancellationToken);
-                ProjectWorkflowStatus = "Discovering test cases with VSTest adapters...";
-                TestDiscoveryResult discovery = await _testDiscoveryService.DiscoverAsync(
+                ProjectWorkflowStatus = useMtp ? "Discovering test cases with MTP server mode..." : "Discovering test cases with VSTest adapters...";
+                TestDiscoveryResult discovery = await (useMtp ? _mtpTestDiscoveryService : _testDiscoveryService).DiscoverAsync(
                     assemblyPath, Path.GetDirectoryName(context.Project.ProjectPath)!, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 ThrowIfProjectSelectionChanged(workspace, revision);
@@ -380,7 +400,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                 {
                     DiscoveredTestCases.Add(testCase);
                 }
-                ProjectWorkflowStatus = $"VSTest discovered {discovery.Cases.Count} cases."
+                ProjectWorkflowStatus = $"{(useMtp ? "MTP server mode" : "VSTest")} discovered {discovery.Cases.Count} cases."
                     + (discovery.Warnings.Count == 0 ? string.Empty : Environment.NewLine + string.Join(Environment.NewLine, discovery.Warnings));
             }
             catch (OperationCanceledException)
@@ -543,8 +563,11 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                 ProjectWorkflowContext context = CreateWorkflowContext(workspace);
                 ProjectTestResults.Clear();
                 string assemblyPath = await PrepareTestAssemblyAsync(approved, context, workspace, revision, cancellationToken);
-                ProjectWorkflowStatus = $"Running adapter case: {selected.DisplayName}...";
-                TestRunSummary summary = await _testCaseExecutionService.RunCaseAsync(
+                ProjectWorkflowStatus = $"Running test case: {selected.DisplayName}...";
+                ITestCaseExecutionService executionService = selected.Provider == TestCaseProvider.MicrosoftTestingPlatformServerMode
+                    ? _mtpTestCaseExecutionService
+                    : _testCaseExecutionService;
+                TestRunSummary summary = await executionService.RunCaseAsync(
                     assemblyPath, Path.GetDirectoryName(context.Project.ProjectPath)!, selected, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 ThrowIfProjectSelectionChanged(workspace, revision);
@@ -552,7 +575,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                 cancellationToken.ThrowIfCancellationRequested();
                 ThrowIfProjectSelectionChanged(workspace, revision);
                 UpdateProjectTestResults(summary);
-                ProjectWorkflowStatus = $"Adapter case ({selected.DisplayName}): {summary.Outcome}."
+                ProjectWorkflowStatus = $"Test case ({selected.DisplayName}): {summary.Outcome}."
                     + (summary.Messages.Count == 0 ? string.Empty : Environment.NewLine + string.Join(Environment.NewLine, summary.Messages));
                 Editor.StatusText = ProjectWorkflowStatus;
             }
@@ -769,12 +792,14 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         {
             return CanTestSelectedProject()
                 && SelectedDiscoveredTestCase is not null
+                && SelectedDiscoveredTestCase.Provider is TestCaseProvider.VSTest or TestCaseProvider.MicrosoftTestingPlatformServerMode
                 && DiscoveredTestCases.Contains(SelectedDiscoveredTestCase);
         }
 
         private bool CanDebugDiscoveredTestCase()
         {
             return CanRunDiscoveredTestCase()
+                && SelectedDiscoveredTestCase!.Provider == TestCaseProvider.VSTest
                 && _testCaseExecutionService is ITestCaseDebugExecutionService
                 && _debugSessionService is not NullDebugSessionService
                 && _activeDebugSessionId is null
