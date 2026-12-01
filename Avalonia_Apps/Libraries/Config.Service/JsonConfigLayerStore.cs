@@ -93,7 +93,7 @@ public sealed class JsonConfigLayerStore : IConfigLayerStore
                 await File.WriteAllBytesAsync(temporaryPath, content, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 EnsureNoReparsePoints(_filePath);
-                string finalPathVersion = await GetCurrentVersionAsync(cancellationToken).ConfigureAwait(false);
+                string? finalPathVersion = await GetCurrentVersionAsync(cancellationToken).ConfigureAwait(false);
                 if (!string.Equals(finalPathVersion, snapshot.StorageVersion, StringComparison.Ordinal))
                 {
                     throw new IOException($"Configuration layer file '{_filePath}' changed while it was being saved. Reload it before retrying.");
