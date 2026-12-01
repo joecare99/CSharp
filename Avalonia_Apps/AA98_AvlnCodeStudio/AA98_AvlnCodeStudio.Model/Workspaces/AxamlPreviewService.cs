@@ -102,6 +102,7 @@ public sealed class AxamlPreviewService
             && !node.AmbiguousRepeatButtonProperties.Contains(propertyName, StringComparer.Ordinal)
             && !(propertyName == "StrokeDashArray" && node.HasUnsafeStrokeDashArraySource)
             && !(propertyName == "StrokeDashOffset" && node.HasUnsafeStrokeDashOffsetSource)
+            && !(propertyName == "BoxShadow" && node.HasUnsafeBoxShadowSource)
             && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
@@ -1890,6 +1891,7 @@ public sealed class AxamlPreviewService
             HasUnsafeFontStretchSource = node.HasUnsafeFontStretchSource,
             HasUnsafeOrientationSource = node.HasUnsafeOrientationSource,
             HasUnsafePathDataSource = node.HasUnsafePathDataSource,
+            HasUnsafeBoxShadowSource = node.HasUnsafeBoxShadowSource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
             CanAppendChildren = false,
@@ -1899,6 +1901,7 @@ public sealed class AxamlPreviewService
             PreviewProperties = node.PreviewProperties,
             PreviewZIndex = node.PreviewZIndex,
             PreviewTranslation = node.PreviewTranslation,
+            BorderBoxShadow = node.BorderBoxShadow,
             Diagnostic = node.Diagnostic,
             Children = node.Children.Select(DisableSourceEdits).ToArray(),
             RowDefinitions = node.RowDefinitions,
@@ -2311,6 +2314,11 @@ public sealed class AxamlPreviewService
         {
             previewProperties.Remove(property);
         }
+        bool unsafeBoxShadowSource = typeName == "Border"
+            && element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                && (attribute.Name.LocalName == "BoxShadow"
+                    || attribute.Name.LocalName.EndsWith(".BoxShadow", StringComparison.Ordinal))
+                && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "BoxShadow"));
         bool unsafeTextWrapping = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextWrapping" || attribute.Name.LocalName.EndsWith(".TextWrapping", StringComparison.Ordinal))
@@ -2463,6 +2471,7 @@ public sealed class AxamlPreviewService
                 && (attribute.Name.LocalName == "StrokeDashOffset"
                     || attribute.Name.LocalName.EndsWith(".StrokeDashOffset", StringComparison.Ordinal))
                 && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "StrokeDashOffset")),
+            HasUnsafeBoxShadowSource = unsafeBoxShadowSource,
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
             CanAppendChildren = canAppendChildren,
@@ -2478,6 +2487,13 @@ public sealed class AxamlPreviewService
             BorderBackgroundGradient = typeName == "Border"
                 && properties.TryGetValue("Background", out string? background)
                     ? resources.TryBorderGradient(element, background)
+                    : null,
+            BorderBoxShadow = typeName == "Border"
+                && !unsafeBoxShadowSource
+                && !propertyElementNames.Contains("Border.BoxShadow", StringComparer.Ordinal)
+                && properties.TryGetValue("BoxShadow", out string? boxShadow)
+                && AxamlPropertyValueValidator.TryParseBoxShadow(boxShadow, out AxamlPreviewBoxShadow? previewBoxShadow)
+                    ? previewBoxShadow
                     : null,
             Children = children,
             RowDefinitions = rowDefinitions,

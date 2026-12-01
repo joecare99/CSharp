@@ -63,6 +63,8 @@ public sealed class AxamlPreviewNode
 
     public bool HasUnsafeStrokeDashOffsetSource { get; init; }
 
+    public bool HasUnsafeBoxShadowSource { get; init; }
+
     /// <summary>The legacy WrapPanel-specific view of the orientation source flag.</summary>
     public bool HasUnsafeWrapPanelOrientationSource
     {
@@ -101,6 +103,9 @@ public sealed class AxamlPreviewNode
     /// <summary>A bounded, literal gradient for a Border background, never executable XAML.</summary>
     public AxamlPreviewLinearGradient? BorderBackgroundGradient { get; init; }
 
+    /// <summary>A validated literal Border shadow; never evaluated as AXAML.</summary>
+    public AxamlPreviewBoxShadow? BorderBoxShadow { get; init; }
+
     /// <summary>A bounded application-style gradient for a Button background.</summary>
     public AxamlPreviewLinearGradient? ButtonBackgroundGradient { get; init; }
 
@@ -118,3 +123,5 @@ public sealed record AxamlPreviewGradientStop(double Offset, string Color);
 public sealed record AxamlPreviewLinearGradient(
     double StartX, double StartY, double EndX, double EndY,
     IReadOnlyList<AxamlPreviewGradientStop> Stops);
+
+public sealed record AxamlPreviewBoxShadow(string Literal);

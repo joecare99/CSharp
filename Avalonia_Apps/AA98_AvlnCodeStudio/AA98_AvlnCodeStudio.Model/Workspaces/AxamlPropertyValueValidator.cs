@@ -73,6 +73,9 @@ public static class AxamlPropertyValueValidator
     private static readonly Regex s_progressTextFormatPattern = new(
         @"\A(?:[^{}]|\{\{|\}\}|\{[01](?::(?:[A-Za-z][0-9]{0,2}|[0#]+(?:\.[0#]+)?))?\}){0,64}\z",
         RegexOptions.CultureInvariant);
+    private static readonly Regex s_boxShadowNumberPattern = new(
+        @"\A[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\z",
+        RegexOptions.CultureInvariant);
 
     public static AxamlPropertyDescriptor Describe(AxamlPreviewNode node, string propertyName)
     {
@@ -347,6 +350,13 @@ public static class AxamlPropertyValueValidator
             return TryParseStrokeDashOffset(value, out _)
                 ? null
                 : "Enter a finite stroke dash offset between -10000 and 10000 using a period as the decimal separator.";
+        }
+
+        if (controlType == "Border" && propertyName == "BoxShadow")
+        {
+            return TryParseBoxShadow(value, out _)
+                ? null
+                : "Enter one shadow as 2 to 4 finite invariant numbers (each between -10000 and 10000, with a non-negative third value) followed by a #AARRGGBB color.";
         }
 
         if (controlType == "MenuItem" && propertyName is "HotKey" or "InputGesture")
@@ -721,6 +731,11 @@ public static class AxamlPropertyValueValidator
             return "Qualified StrokeDashOffset attributes are ambiguous and read-only.";
         }
 
+        if (propertyName == "BoxShadow" && node.HasUnsafeBoxShadowSource)
+        {
+            return "Qualified BoxShadow attributes are ambiguous and read-only.";
+        }
+
         if (propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)
         {
             return "Qualified or property-element FontStretch is ambiguous and read-only.";
@@ -824,6 +839,41 @@ public static class AxamlPropertyValueValidator
         return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out offset)
             && double.IsFinite(offset)
             && offset is >= -10_000 and <= 10_000;
+    }
+
+    public static bool TryParseBoxShadow(string? value, out AxamlPreviewBoxShadow? boxShadow)
+    {
+        boxShadow = null;
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Length > 128)
+        {
+            return false;
+        }
+
+        string[] tokens = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length is < 3 or > 5
+            || !Regex.IsMatch(tokens[^1], @"\A#[0-9A-Fa-f]{8}\z", RegexOptions.CultureInvariant))
+        {
+            return false;
+        }
+
+        int numberCount = tokens.Length - 1;
+        for (int index = 0; index < numberCount; index++)
+        {
+            string token = tokens[index];
+            if (token.Length > 32
+                || !s_boxShadowNumberPattern.IsMatch(token)
+                || !double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out double number)
+                || !double.IsFinite(number)
+                || number is < -10_000 or > 10_000
+                || index == 2 && number < 0)
+            {
+                return false;
+            }
+        }
+
+        boxShadow = new AxamlPreviewBoxShadow(string.Join(" ", tokens));
+        return true;
     }
 
     private static bool IsValidInputGesture(string value)
