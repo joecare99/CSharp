@@ -41,7 +41,7 @@ public static class TestingServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Explicitly opts discovery and selected-case execution into Microsoft.Testing.Platform server mode.
+    /// Explicitly opts discovery and MTP project or selected-case execution into Microsoft.Testing.Platform server mode.
     /// This does not change the default whole-project test execution service.
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -56,6 +56,7 @@ public static class TestingServiceCollectionExtensions
         services.AddSingleton<MtpServerModeTestService>();
         services.AddSingleton<ITestDiscoveryService>(provider => provider.GetRequiredService<MtpServerModeTestService>());
         services.AddSingleton<ITestCaseExecutionService>(provider => provider.GetRequiredService<MtpServerModeTestService>());
+        services.AddSingleton<IMtpProjectTestExecutionService>(provider => provider.GetRequiredService<MtpServerModeTestService>());
         return services;
     }
 }

@@ -158,9 +158,41 @@ The supported subset is deliberately limited:
 - Discovery returns MTP action nodes with opaque, non-empty UIDs. The UID is preserved exactly in `DiscoveredTestCase.Id`, and `Provider` identifies the MTP identity namespace. Display names and optional source locations are carried through. VSTest executor and fully qualified-name fields are not synthesized from MTP data.
 - Selected execution re-discovers the application, requires exactly one matching action UID, then sends only that UID to the structured server client. The selected case must carry the MTP provider marker and belong to the same application path.
 - Request cancellation is passed to the source client so it can issue protocol cancellation. A missing final selected-node state is an error, never a successful or empty result. Failed, error, timed-out, skipped and canceled states are mapped to the existing result model; every server error log fails the operation, with a fixed diagnostic when its message is empty, and JSON-RPC/client exceptions are exposed as `MtpServerModeException` (including the structured server error code when available).
-- No complete-project run, debugger attach, test filtering, arbitrary metadata mapping or attachment handling is provided. MTP discovery/run support, UID stability and source metadata remain dependent on the test framework. Do not mix MTP cases with VSTest case execution.
+- Full-project execution is supported only through the explicit MTP opt-in and the protocol's `RunTestsAsync()` operation. Debugger attach, test filtering, arbitrary metadata mapping and attachment handling are not supported. MTP discovery/run support, UID stability and source metadata remain dependent on the test framework. Do not mix MTP cases with VSTest case execution.
 
 `MtpServerModeTestServiceTests` covers opaque identity, exact selected UID, cancellation during discovery and selected execution (including client shutdown), structured errors/failures and incomplete results with focused fakes. It also builds a minimal MSTest/MTP application and exercises real server-mode discovery and selected execution. This fixture validates only that application and framework combination; it is not acceptance for every MTP framework, runtime, test tree or server capability set.
+
+#### Opt-in full-project execution
+
+With the session-only **Use MTP server mode** option enabled, **Test Selected
+Project** builds the inspected application and calls the official server-mode
+client's unfiltered `RunTestsAsync()` operation. The service performs fresh
+structured discovery first, preserves every opaque action UID, and aggregates
+all final action-node results (including results emitted during execution).
+Every discovered action must have a recognized final state; missing or
+non-final states fail the operation rather than producing a partial success.
+Passed, failed/error/timed-out, skipped and canceled outcomes retain individual
+case identities and available failure details. Request cancellation is passed
+through the protocol and the client is always shut down; canceled requests
+cannot publish a success summary. An empty discovery is rejected rather than
+reported as a successful no-op.
+
+The option remains unchecked by default. Without it, whole-project and
+method-target runs remain on VSTest. MTP method filtering, debugging,
+out-of-project adapters and multi-process debugging remain unsupported.
+Focused fake-client coverage checks aggregate counts/identity, missing final
+results, `error`/`timed-out` failure mapping, protocol-reported cancellation
+and request cancellation/cleanup.
+The isolated Windows run evidence for this increment is recorded in
+`tools/ReleaseAcceptance/mtp-full-project-run-20261202c/README.md`.
+The initial net10.0 increment passed 24/24 tests, including a real two-test
+MSTest/MTP fixture. A follow-up added explicit `error` and `timed-out` final
+state mapping regressions; the fresh isolated suite passed 26/26. Its TRX is
+`D:\Projekte\CSharp\Temp\dotrush-mtp-outcome-mapping-verify-20261202c\results\mtp-outcome-mapping.trx`
+(SHA-256
+`67E1F42421FAC02B83E66C844F04268B1BE22CBBE292E928B143A2D824C819E8`).
+Existing NU1701 and net8/net9 framework-support warnings remained visible;
+the run had no compiler warnings and no warning suppression.
 
 Before single-case execution, rediscovery must match exactly one case by adapter ID, executor URI, source and fully qualified name. The returned result must match the same identity; display names may differ. Missing, ambiguous or mismatched cases are rejected rather than attributed to the selection.
 

@@ -10,9 +10,12 @@ using Microsoft.Testing.Platform.ServerMode.Client;
 namespace AA98_AvlnCodeStudio.Base.Testing.Services;
 
 /// <summary>
-/// Discovers and runs selected cases from an explicitly selected MTP server-mode application.
+/// Discovers and runs selected cases or complete projects from an explicitly selected MTP server-mode application.
 /// </summary>
-public sealed class MtpServerModeTestService : ITestDiscoveryService, ITestCaseExecutionService
+public sealed class MtpServerModeTestService :
+    ITestDiscoveryService,
+    ITestCaseExecutionService,
+    IMtpProjectTestExecutionService
 {
     private const string MissingServerErrorMessage = "The MTP server reported an error without a message.";
     private readonly IMtpServerClientFactory _clientFactory;
@@ -154,6 +157,144 @@ public sealed class MtpServerModeTestService : ITestDiscoveryService, ITestCaseE
 
             return summary;
         });
+    }
+
+    /// <inheritdoc/>
+    public Task<TestRunSummary> RunProjectAsync(
+        string assemblyPath,
+        string projectDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        string source = ValidateInputs(assemblyPath, projectDirectory, cancellationToken);
+        return WithClientAsync(source, cancellationToken, async (client, token) =>
+        {
+            List<MtpTestNodeUpdate> updates = [];
+            List<MtpLogEventArgs> logs = [];
+            client.TestNodesUpdated += (_, args) => updates.AddRange(args.Changes);
+            client.LogReceived += (_, args) => logs.Add(args);
+
+            await client.DiscoverTestsAsync(token).ConfigureAwait(false);
+            ThrowOnServerErrors(logs);
+            HashSet<string> discoveredUids = GetActionNodes(updates)
+                .Select(update => update.Uid!)
+                .ToHashSet(StringComparer.Ordinal);
+            if (discoveredUids.Count == 0)
+            {
+                throw new InvalidOperationException("MTP discovery reported no executable test actions for the project run.");
+            }
+
+            updates.Clear();
+            logs.Clear();
+            await client.RunTestsAsync(token).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            ThrowOnServerErrors(logs);
+
+            Dictionary<string, MtpTestNodeUpdate> finalResults = new(StringComparer.Ordinal);
+            foreach (MtpTestNodeUpdate update in updates)
+            {
+                if (!string.Equals(update.NodeType, "action", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(update.Uid))
+                {
+                    throw new InvalidOperationException("MTP reported a test action without an opaque test-node identity.");
+                }
+
+                finalResults[update.Uid] = update;
+            }
+
+            string[] missingResults = discoveredUids
+                .Where(uid =>
+                {
+                    if (!finalResults.TryGetValue(uid, out MtpTestNodeUpdate? result) || result is null)
+                    {
+                        return true;
+                    }
+
+                    return !TryMapOutcome(result.ExecutionState, out _, out _);
+                })
+                .OrderBy(static uid => uid, StringComparer.Ordinal)
+                .ToArray();
+            if (missingResults.Length != 0)
+            {
+                throw new InvalidOperationException(
+                    $"MTP completed the project-run request without final results for {missingResults.Length} discovered test action(s).");
+            }
+
+            foreach (KeyValuePair<string, MtpTestNodeUpdate> result in finalResults)
+            {
+                if (!TryMapOutcome(result.Value.ExecutionState, out _, out _))
+                {
+                    throw new InvalidOperationException(
+                        $"MTP completed the project-run request with a non-final result for test action '{result.Key}'.");
+                }
+            }
+
+            TestRunSummary summary = new() { TotalCount = finalResults.Count };
+            foreach (KeyValuePair<string, MtpTestNodeUpdate> entry in finalResults.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+            {
+                string uid = entry.Key;
+                MtpTestNodeUpdate result = entry.Value;
+                _ = TryMapOutcome(result.ExecutionState, out TestRunOutcome outcome, out string testOutcome);
+                TimeSpan? duration = result.DurationInMilliseconds is double milliseconds
+                    && double.IsFinite(milliseconds)
+                    && milliseconds >= 0
+                    && milliseconds <= TimeSpan.MaxValue.TotalMilliseconds
+                        ? TimeSpan.FromMilliseconds(milliseconds)
+                        : null;
+                summary.Cases.Add(new TestCaseResult(
+                    result.DisplayName ?? uid,
+                    testOutcome,
+                    duration,
+                    null,
+                    null,
+                    uid,
+                    null));
+
+                if (outcome == TestRunOutcome.Passed)
+                {
+                    summary.PassedCount++;
+                }
+                else if (outcome is TestRunOutcome.Failed or TestRunOutcome.Canceled)
+                {
+                    summary.FailedCount++;
+                    summary.Failures.Add(ToFailure(result, testOutcome));
+                }
+                else if (string.Equals(testOutcome, "Skipped", StringComparison.Ordinal))
+                {
+                    summary.SkippedCount++;
+                }
+            }
+
+            summary.Outcome = summary.Cases.Any(static result => result.Outcome == "Canceled")
+                ? TestRunOutcome.Canceled
+                : summary.FailedCount > 0
+                    ? TestRunOutcome.Failed
+                    : summary.SkippedCount > 0
+                        ? TestRunOutcome.Partial
+                        : TestRunOutcome.Passed;
+            foreach (string message in ToMessages(logs))
+            {
+                summary.Messages.Add(message);
+            }
+
+            return summary;
+        });
+    }
+
+    private static TestRunFailure ToFailure(MtpTestNodeUpdate result, string testOutcome)
+    {
+        return new TestRunFailure
+        {
+            TestName = result.DisplayName ?? result.Uid ?? "MTP test action",
+            Message = result.ErrorMessage ?? result.StandardError
+                ?? $"The MTP test case completed with state '{result.ExecutionState ?? testOutcome}'.",
+            StackTrace = result.ErrorStackTrace,
+            SourcePath = result.FilePath,
+            LineNumber = result.LineStart,
+        };
     }
 
     private async Task<T> WithClientAsync<T>(
