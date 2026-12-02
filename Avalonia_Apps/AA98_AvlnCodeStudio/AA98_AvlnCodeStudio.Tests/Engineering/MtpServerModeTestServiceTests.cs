@@ -86,6 +86,119 @@ public sealed class MtpServerModeTestServiceTests
     }
 
     [TestMethod]
+    public async Task RunProjectAsync_AggregatesEveryDiscoveredFinalResult()
+    {
+        FakeMtpServerClient client = new();
+        client.DiscoveryUpdates.Add(ActionNode("passed-uid", "Passed case", "discovered"));
+        client.DiscoveryUpdates.Add(ActionNode("failed-uid", "Failed case", "discovered"));
+        client.DiscoveryUpdates.Add(ActionNode("skipped-uid", "Skipped case", "discovered"));
+        client.RunUpdates.Add(ActionNode("passed-uid", "Passed case", "passed"));
+        client.RunUpdates.Add(ActionNode(
+            "failed-uid", "Failed case", "failed", "C:\\fixture\\Failure.cs", 19, "assertion failed", "failure stack"));
+        client.RunUpdates.Add(ActionNode("skipped-uid", "Skipped case", "skipped"));
+
+        TestRunSummary summary = await CreateService(client).RunProjectAsync(AssemblyPath, ProjectDirectory);
+
+        Assert.IsTrue(client.RunAllRequested);
+        Assert.IsNull(client.ExecutedUids);
+        Assert.AreEqual(TestRunOutcome.Failed, summary.Outcome);
+        Assert.AreEqual(3, summary.TotalCount);
+        Assert.AreEqual(1, summary.PassedCount);
+        Assert.AreEqual(1, summary.FailedCount);
+        Assert.AreEqual(1, summary.SkippedCount);
+        CollectionAssert.AreEquivalent(
+            new[] { "passed-uid", "failed-uid", "skipped-uid" },
+            summary.Cases.Select(result => result.TestId).ToArray());
+        Assert.AreEqual("assertion failed", summary.Failures.Single().Message);
+        Assert.AreEqual("C:\\fixture\\Failure.cs", summary.Failures.Single().SourcePath);
+        Assert.IsTrue(client.Exited);
+        Assert.IsTrue(client.Shutdown);
+    }
+
+    [TestMethod]
+    [DataRow("error", "Error")]
+    [DataRow("timed-out", "Timeout")]
+    public async Task RunProjectAsync_MapsTerminalErrorStatesAsFailures(
+        string executionState,
+        string expectedOutcome)
+    {
+        FakeMtpServerClient client = new();
+        client.DiscoveryUpdates.Add(ActionNode("terminal-uid", "Terminal case", "discovered"));
+        client.RunUpdates.Add(ActionNode("terminal-uid", "Terminal case", executionState));
+
+        TestRunSummary summary = await CreateService(client).RunProjectAsync(AssemblyPath, ProjectDirectory);
+
+        Assert.AreEqual(TestRunOutcome.Failed, summary.Outcome);
+        Assert.AreEqual(1, summary.TotalCount);
+        Assert.AreEqual(1, summary.FailedCount);
+        Assert.AreEqual(expectedOutcome, summary.Cases.Single().Outcome);
+        Assert.AreEqual(
+            $"The MTP test case completed with state '{executionState}'.",
+            summary.Failures.Single().Message);
+    }
+
+    [TestMethod]
+    public async Task RunProjectAsync_RejectsIncompleteRunInsteadOfReportingSuccess()
+    {
+        FakeMtpServerClient client = new();
+        client.DiscoveryUpdates.Add(ActionNode("first", "First", "discovered"));
+        client.DiscoveryUpdates.Add(ActionNode("second", "Second", "discovered"));
+        client.RunUpdates.Add(ActionNode("first", "First", "passed"));
+
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => CreateService(client).RunProjectAsync(AssemblyPath, ProjectDirectory));
+
+        StringAssert.Contains(error.Message, "without final results for 1");
+        Assert.IsFalse(client.Exited);
+        Assert.IsTrue(client.Shutdown);
+    }
+
+    [TestMethod]
+    public async Task RunProjectAsync_RejectsEmptyDiscoveryInsteadOfReportingSuccess()
+    {
+        FakeMtpServerClient client = new();
+
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => CreateService(client).RunProjectAsync(AssemblyPath, ProjectDirectory));
+
+        StringAssert.Contains(error.Message, "no executable test actions");
+        Assert.IsFalse(client.RunAllRequested);
+        Assert.IsTrue(client.Shutdown);
+    }
+
+    [TestMethod]
+    public async Task RunProjectAsync_ReportsCanceledResultAndCleansUpClient()
+    {
+        FakeMtpServerClient client = new();
+        client.DiscoveryUpdates.Add(ActionNode("canceled", "Canceled case", "discovered"));
+        client.RunUpdates.Add(ActionNode("canceled", "Canceled case", "canceled"));
+
+        TestRunSummary summary = await CreateService(client).RunProjectAsync(AssemblyPath, ProjectDirectory);
+
+        Assert.AreEqual(TestRunOutcome.Canceled, summary.Outcome);
+        Assert.AreEqual(1, summary.FailedCount);
+        Assert.AreEqual("Canceled", summary.Cases.Single().Outcome);
+        Assert.IsTrue(client.Exited);
+        Assert.IsTrue(client.Shutdown);
+    }
+
+    [TestMethod]
+    public async Task RunProjectAsync_ObservesCancellationAndShutsDownClientWithoutSuccess()
+    {
+        FakeMtpServerClient client = new() { BlockRun = true };
+        client.DiscoveryUpdates.Add(ActionNode("case-1", "Selected", "discovered"));
+        using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
+            () => CreateService(client).RunProjectAsync(AssemblyPath, ProjectDirectory, cancellation.Token));
+
+        Assert.IsTrue(client.RunAllRequested);
+        Assert.IsTrue(client.ReceivedCancelableRun);
+        Assert.IsFalse(client.Exited);
+        Assert.IsTrue(client.Shutdown);
+    }
+
+    [TestMethod]
     public async Task RunCaseAsync_RejectsMissingFinalResult()
     {
         FakeMtpServerClient client = new();
@@ -270,12 +383,13 @@ public sealed class MtpServerModeTestServiceTests
 
         Assert.IsInstanceOfType(provider.GetRequiredService<ITestDiscoveryService>(), typeof(MtpServerModeTestService));
         Assert.IsInstanceOfType(provider.GetRequiredService<ITestCaseExecutionService>(), typeof(MtpServerModeTestService));
+        Assert.IsInstanceOfType(provider.GetRequiredService<IMtpProjectTestExecutionService>(), typeof(MtpServerModeTestService));
         Assert.IsInstanceOfType(provider.GetRequiredService<ITestExecutionService>(), typeof(DotNetTestExecutionService));
         Assert.IsNull(provider.GetService<ITestCaseDebugExecutionService>());
     }
 
     [TestMethod]
-    public async Task RealMtpFixture_DiscoversAndRunsOnlySelectedCase()
+    public async Task RealMtpFixture_DiscoversRunsSelectedCaseAndWholeProject()
     {
         string fixtureRoot = Path.Combine(AppContext.BaseDirectory, "MtpServerModeFixture-" + Guid.NewGuid().ToString("N"));
         string sourceRoot = Path.Combine(fixtureRoot, "src");
@@ -347,6 +461,16 @@ public sealed class MtpServerModeTestServiceTests
             Assert.AreEqual(TestRunOutcome.Passed, summary.Outcome);
             Assert.AreEqual(selected.Id, summary.Cases.Single().TestId);
             Assert.AreEqual("selected" + Environment.NewLine, await File.ReadAllTextAsync(tracePath));
+
+            File.Delete(tracePath);
+            TestRunSummary projectSummary = await service.RunProjectAsync(fixtureAssembly, sourceRoot);
+
+            Assert.AreEqual(TestRunOutcome.Passed, projectSummary.Outcome);
+            Assert.AreEqual(2, projectSummary.TotalCount);
+            Assert.AreEqual(2, projectSummary.PassedCount);
+            CollectionAssert.AreEquivalent(
+                new[] { "selected", "unselected" },
+                (await File.ReadAllLinesAsync(tracePath)));
         }
         finally
         {
@@ -491,7 +615,8 @@ public sealed class MtpServerModeTestServiceTests
         public int? ServerExitCode => 0;
 
         public Func<string, IDictionary<string, object?>?, CancellationToken, Task<IDictionary<string, object?>?>>?
-            ServerRequestHandler { get; set; }
+            ServerRequestHandler
+        { get; set; }
 
         public List<MtpTestNodeUpdate> DiscoveryUpdates { get; } = [];
 
@@ -500,6 +625,8 @@ public sealed class MtpServerModeTestServiceTests
         public List<MtpLogEventArgs> ServerLogs { get; } = [];
 
         public IReadOnlyCollection<string>? ExecutedUids { get; private set; }
+
+        public bool RunAllRequested { get; private set; }
 
         public Exception? RunException { get; set; }
 
@@ -551,8 +678,25 @@ public sealed class MtpServerModeTestServiceTests
         public Task DiscoverTestsWithFilterAsync(string graphFilter, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<MtpRunResult> RunTestsAsync(CancellationToken cancellationToken = default)
-            => throw new NotSupportedException("The service must select a case identity.");
+        public async Task<MtpRunResult> RunTestsAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RunAllRequested = true;
+            if (BlockRun)
+            {
+                ReceivedCancelableRun = cancellationToken.CanBeCanceled;
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (RunException is not null)
+            {
+                throw RunException;
+            }
+
+            RaiseUpdates(RunUpdates);
+            RaiseLogs();
+            return new MtpRunResult(Array.Empty<MtpAttachment>());
+        }
 
         public async Task<MtpRunResult> RunTestsAsync(
             IReadOnlyCollection<string> testNodeUids,

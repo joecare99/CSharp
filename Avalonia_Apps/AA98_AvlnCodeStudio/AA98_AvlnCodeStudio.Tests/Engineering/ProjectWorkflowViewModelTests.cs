@@ -278,6 +278,24 @@ public sealed class ProjectWorkflowViewModelTests
     }
 
     [TestMethod]
+    public async Task AttachToDebugProcess_ReportsStartFailureAndReleasesBusyState()
+    {
+        using Fixture fixture = await Fixture.CreateAsync();
+        MainWindowViewModel vm = fixture.ViewModel;
+        vm.AttachProcessId = "4242";
+        fixture.Debugger.StartSessionAsync(Arg.Any<DebugLaunchRequest>(), Arg.Any<CancellationToken>())
+            .Returns<Task<DebugSessionInfo>>(_ => throw new InvalidOperationException("adapter unavailable"));
+
+        await vm.AttachToDebugProcessCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("Attach failed for process 4242.", vm.Editor.StatusText);
+        Assert.AreEqual("adapter unavailable", vm.Editor.NotificationText);
+        Assert.IsFalse(vm.ProjectWorkflowBusy);
+        Assert.IsFalse(vm.HasDebugSession);
+        Assert.IsTrue(vm.AttachToDebugProcessCommand.CanExecute(null));
+    }
+
+    [TestMethod]
     public async Task AttachToDebugProcess_SelectionChangeCancelsAndDetachesLateSession()
     {
         using Fixture fixture = await Fixture.CreateAsync();
@@ -302,6 +320,43 @@ public sealed class ProjectWorkflowViewModelTests
         await fixture.Debugger.Received(1).StopSessionAsync("late-attach", Arg.Any<CancellationToken>());
         Assert.IsFalse(vm.HasDebugSession);
         Assert.IsFalse(vm.ProjectWorkflowBusy);
+    }
+
+    [TestMethod]
+    public async Task AttachToDebugProcess_TracksLateSessionWhenStaleContextCleanupFails()
+    {
+        using Fixture fixture = await Fixture.CreateAsync();
+        MainWindowViewModel vm = fixture.ViewModel;
+        vm.SelectedWorkflowProject = vm.Workspace!.Projects[0];
+        vm.AttachProcessId = "4242";
+        TaskCompletionSource<bool> entered = NewCompletion<bool>();
+        TaskCompletionSource<DebugSessionInfo> completed = NewCompletion<DebugSessionInfo>();
+        fixture.Debugger.StartSessionAsync(Arg.Any<DebugLaunchRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                entered.TrySetResult(true);
+                return completed.Task;
+            });
+        fixture.Debugger.StopSessionAsync("late-attach", CancellationToken.None)
+            .Returns<Task>(_ => throw new InvalidOperationException("detach failed"));
+
+        Task operation = vm.AttachToDebugProcessCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        vm.SelectedWorkflowProject = vm.Workspace.Projects[1];
+        completed.SetResult(new DebugSessionInfo
+        {
+            SessionId = "late-attach",
+            State = DebugSessionState.Running,
+            DisplayName = "Process 4242",
+        });
+        await operation;
+
+        await fixture.Debugger.Received(1).StopSessionAsync("late-attach", CancellationToken.None);
+        Assert.IsTrue(vm.HasDebugSession);
+        Assert.IsTrue(vm.StopDebugSessionCommand.CanExecute(null));
+        Assert.IsFalse(vm.ProjectWorkflowBusy);
+        Assert.AreEqual("Could not stop a debug session after its context changed.", vm.Editor.StatusText);
+        Assert.AreEqual("detach failed", vm.Editor.NotificationText);
     }
 
     [TestMethod]
@@ -560,6 +615,7 @@ public sealed class ProjectWorkflowViewModelTests
         Assert.IsInstanceOfType<DotNetTestDiscoveryService>(provider.GetRequiredService<ITestDiscoveryService>());
         Assert.IsInstanceOfType<DotNetTestDiscoveryService>(provider.GetRequiredService<ITestCaseExecutionService>());
         Assert.IsNotNull(provider.GetRequiredService<MtpServerModeTestService>());
+        Assert.IsNotNull(provider.GetRequiredService<IMtpProjectTestExecutionService>());
     }
 
     [TestMethod]
@@ -595,6 +651,14 @@ public sealed class ProjectWorkflowViewModelTests
             .Returns(Task.FromResult(new TestDiscoveryResult([mtp], ["MTP warning"])));
         fixture.MtpCaseExecution.RunCaseAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DiscoveredTestCase>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new TestRunSummary()));
+        fixture.MtpProjectExecution.RunProjectAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new TestRunSummary
+            {
+                Outcome = TestRunOutcome.Passed,
+                TotalCount = 1,
+                PassedCount = 1,
+                Cases = { new TestCaseResult("MTP project case", "Passed", null, null, null, "project-uid", null) },
+            }));
 
         Assert.IsFalse(vm.UseMtpTestRunner);
         await vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
@@ -605,6 +669,11 @@ public sealed class ProjectWorkflowViewModelTests
         Assert.AreEqual(0, vm.DiscoveredTestCases.Count);
         Assert.IsNull(vm.SelectedDiscoveredTestCase);
         Assert.IsNotNull(vm.ProjectInspection);
+        await vm.TestSelectedProjectCommand.ExecuteAsync(null);
+        _ = fixture.MtpProjectExecution.Received(1).RunProjectAsync(
+            vm.ProjectInspection!.TargetPath!, Path.GetDirectoryName(fixture.SecondProject)!, Arg.Any<CancellationToken>());
+        await fixture.Tests.DidNotReceive().RunTestsAsync(
+            Arg.Any<TestRunRequest>(), Arg.Any<CancellationToken>());
         await vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
         Assert.AreSame(mtp, vm.DiscoveredTestCases.Single());
         StringAssert.Contains(vm.ProjectWorkflowStatus, "MTP warning");
@@ -1865,6 +1934,7 @@ public sealed class ProjectWorkflowViewModelTests
             Discovery = Substitute.For<ITestDiscoveryService>();
             MtpDiscovery = Substitute.For<ITestDiscoveryService>();
             MtpCaseExecution = Substitute.For<ITestCaseExecutionService>();
+            MtpProjectExecution = Substitute.For<IMtpProjectTestExecutionService>();
             CaseExecution = debugCase
                 ? Substitute.For<ITestCaseExecutionService, ITestCaseDebugExecutionService>()
                 : Substitute.For<ITestCaseExecutionService>();
@@ -1893,7 +1963,8 @@ public sealed class ProjectWorkflowViewModelTests
                 testDiscoveryService: Discovery,
                 testCaseExecutionService: CaseExecution,
                 mtpTestService: MtpDiscovery,
-                mtpCaseExecutionService: MtpCaseExecution);
+                mtpCaseExecutionService: MtpCaseExecution,
+                mtpProjectExecutionService: MtpProjectExecution);
         }
 
         public string Root { get; }
@@ -1910,6 +1981,7 @@ public sealed class ProjectWorkflowViewModelTests
         public ITestCaseExecutionService CaseExecution { get; }
         public ITestDiscoveryService MtpDiscovery { get; }
         public ITestCaseExecutionService MtpCaseExecution { get; }
+        public IMtpProjectTestExecutionService MtpProjectExecution { get; }
         public MainWindowViewModel ViewModel { get; }
 
         public static async Task<Fixture> CreateAsync(bool useOutputDirectory = false, bool debugCase = false)

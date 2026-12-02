@@ -1192,6 +1192,30 @@ public sealed class WorkspaceFileChangeServiceTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Prepare_RejectsFileTargetsThatContainOtherTargets(bool parentFirst)
+    {
+        WithTemporaryDirectory(root =>
+        {
+            WorkspaceFileChangeService service = CreateService();
+            WorkspaceFileChangeRequest parent = WorkspaceFileChangeRequest.CreateNew("Generated", "file");
+            WorkspaceFileChangeRequest child = WorkspaceFileChangeRequest.CreateNew(
+                Path.Combine("Generated", "Child.cs"),
+                "child");
+            WorkspaceFileChangeRequest[] requests = parentFirst ? [parent, child] : [child, parent];
+
+            InvalidDataException exception = Assert.ThrowsExactly<InvalidDataException>(
+                () => service.Prepare(root, requests));
+
+            StringAssert.Contains(exception.Message, "file");
+            Assert.IsFalse(File.Exists(Path.Combine(root, "Generated")));
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "Generated")));
+            Assert.IsFalse(service.CanUndo);
+        });
+    }
+
+    [TestMethod]
     public void PrepareAndApply_CreatesMissingSubdirectoriesOnlyAfterConfirmation()
     {
         WithTemporaryDirectory(root =>
