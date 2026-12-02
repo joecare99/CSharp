@@ -13,8 +13,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="obj\**" />
+    <Compile Remove="**\obj.net\**" />
     <EmbeddedResource Remove="obj\**" />
+    <EmbeddedResource Remove="**\obj.net\**" />
     <None Remove="obj\**" />
+    <None Remove="**\obj.net\**" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Avln_ImageEditor.Controls.Tests" />
