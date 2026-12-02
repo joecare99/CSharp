@@ -61,6 +61,21 @@ cross-file snapshots, framework selection and stale workbench results. They
 passed on Windows and Linux; the isolated restore still reports existing
 `NU1701` compatibility warnings for Microsoft.Build and Microsoft.IO.Redist.
 
+Older-target execution remains unverified. On Windows, a fresh net8 test
+assembly using TestHost 18.12.0 and System.Text.Json 11.0.0 aborted before
+even one `AppContextContractTests` test could execute: SDK 11's VSTest reported
+`MissingMethodException` for `JsonObjectInfoValues<T>.set_ObjectCreator` while
+processing `ProtocolVersion` on runtime 8.0.33. Running the same unchanged
+assembly with SDK 10's VSTest timed out after 30 seconds; its host diagnostic
+records the same exception before the timeout. This identifies a test-platform
+protocol/assembly incompatibility, not a C# language-service failure. Previous
+net9 runs also failed during protocol negotiation; a new net9 build attempt
+was separately blocked by duplicate generated attributes from concurrently
+created, unowned `$root` directories. No package graph, target policy, or warning
+suppression was changed. Full command output, host/runner diagnostics, TRX,
+and resolved graph are retained under
+`tools\ReleaseAcceptance\csharp-older-testhost-20261202`.
+
 ## Saved project references and visual bindings
 
 After an external edit to a saved `.csproj` ProjectReference, choose
