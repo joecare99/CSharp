@@ -243,6 +243,23 @@ A separate clean SDK 11 graph/build with `EnableMSTestRunner=true`, without DLL 
 
 **Next step:** Coordinate a compatible set of Hosting/Extensions, STJ and TestPlatform/TranslationLayer dependencies for both older target frameworks, with explicit transitive constraints and a clean restore (do not suppress NU1605), then run the *complete* test suite including adapter discovery on both frameworks and platforms. MTP may be explored as an outer-runner workaround but does not cure the application's own TranslationLayer incompatibility. No minimal package-only solution is established by these observations, and no shared manifest was changed.
 
+**Upstream testhost correlation check (2026-12-02):** The official open
+`dotnet/sdk` issue
+[#56850](https://github.com/dotnet/sdk/issues/56850) reports the same
+VSTest testhost connection-negotiation failure on SDK 11.0.100 RTM and several
+servicing SDK builds, including a 10.0.404 servicing build; its report says
+the reproducer did not fail on the listed later servicing builds
+`8.0.134-servicing.26529.4`, `8.0.428-servicing.26528.2`,
+`9.0.124-servicing.26529.6`, and `9.0.321-servicing.26528.10`. This is useful
+upstream evidence for the SDK 10 negotiation timeout, but it does not establish
+that it caused this repository's separate SDK 11
+`System.Text.Json` `MissingMethodException`, nor that the listed servicing
+builds fix this project's resolved TestPlatform/TranslationLayer graph. The
+current Windows installation has SDKs 10.0.403 and 11.0.100 and runtimes
+8.0.33/9.0.22; no environment or package changes were made. Retest the
+project's isolated net8/net9 host runs on an available later servicing SDK
+before attempting product dependency changes.
+
 Reproduction from the repository root (the wrapper injects its isolation props; last `HostArtifactRoot` wins):
 
 ```powershell
@@ -602,3 +619,185 @@ respective source snapshots; the passing Windows rerun does not establish a
 cross-platform or release pass. Linux net10 must be rerun when WSL is
 available, and the Release Acceptance, physical accessibility, and Windows
 DAP gates remain open.
+
+### Linux net10 full-solution retry (2026-12-02)
+
+WSL's read-only distribution listing succeeded and Ubuntu 26.04 started
+normally. The process inspection showed no prior test process, and the named
+prior root `/tmp/aa98-fullsuite-linux-84671c27` was absent. No WSL restart or
+package installation was performed. The Linux SDK was 10.0.404; `svn` was
+not on PATH.
+
+Two unfiltered runs used fresh roots under this workspace, with `TMPDIR` and
+test results inside each root. Both used the Linux isolation wrapper with
+`test AA98_AvlnCodeStudio.slnx --framework net10.0 --disable-build-servers
+-m:1 -p:RestoreFallbackFolders= -p:HostArtifactRoot=<root>
+--results-directory <root>/results`, with `MSBUILDDISABLENODEREUSE=1`. The
+complete console transcripts, including exit status and warnings, are
+`tools/ReleaseAcceptance/linux-net10-fullsuite-retry-20261202.log` and
+`tools/ReleaseAcceptance/linux-net10-fullsuite-isolated-20261202.log`.
+
+The first run exited 1: **1,268 passed, 18 failed, 24 skipped**, across seven
+assemblies. Placing fixtures beneath the workspace caused them to inherit
+workspace MSBuild and central package settings; several failed with NU1008 or
+unexpected build artifact locations. This run is not representative of normal
+fixture isolation.
+
+The second fresh root included empty `Directory.Build.props`,
+`Directory.Build.targets`, and `Directory.Packages.props` at its top level to
+stop those inherited settings for generated fixtures. It exited 1:
+**1,285 passed, 1 failed, 24 skipped** across seven assemblies. The sole
+failure was `GetStatusAsync_ReadsCurrentSvnWorkingCopyWhenAvailable`: `svn`
+was unavailable, and the probe threw `VersionControlClientNotFoundException`
+instead of being marked inconclusive. The run logged 32 NU1701 lines and two
+framework-support warning lines; no warnings were suppressed. The root
+sentinels and workspace location are test-environment differences and do not
+prove that every fixture is equivalent to one outside the workspace.
+
+Both owned roots were removed after Linux process/command-line/open-path and
+Windows command-line checks found no references; process inspection is
+subject to permissions and races. No product source was edited for those two
+attempts. Neither captured a before/after source hash inventory; the preceding
+Windows pass likewise lacked one.
+
+The optional SVN probe's fixture was then corrected: `SvnCommandRunner` wraps
+a missing executable in `VersionControlClientNotFoundException`, so the test
+now marks that environment-dependent integration test inconclusive for that
+specific exception. Product behavior was not changed and `svn` was not
+installed. The focused Windows/net10 `SvnVersionControlServiceTests` run
+passed **5/5**; `dotnet format whitespace` with `--verify-no-changes` passed
+for the changed test file. Its build emitted 26 NU1701 lines and two existing
+net8/net9 framework-support notices, but no CS compiler warnings; nothing was
+suppressed.
+
+A fresh full WSL Ubuntu 26.04/.NET SDK 10.0.404 net10 run used
+`/tmp/aa98-fullsuite-linux-svnfix-20261202-84671c27` for both artifacts and
+test temporary files, outside the workspace tree. It completed across seven
+assemblies with **1,288 passed, 0 failed, 22 skipped**, exit 0. The optional
+`GetStatusAsync_ReadsCurrentSvnWorkingCopyWhenAvailable` integration test was
+skipped because `svn` is absent. The run logged 32 NU1701 lines and two
+net8/net9 framework-support notices; warnings were not suppressed. A before/
+after selected source/config inventory (C#, AXAML, project/solution and
+build/configuration manifests; excluding `.vs`, `bin`, and `obj`) had the
+same aggregate SHA-256,
+`8ba4c5761ce2ab278c26c33b8cea45a67d5126c7a9453810e84183dad1f3a1ad`.
+Documentation, resource files and other non-listed inputs were not part of
+that inventory, so it is not a hash of the entire repository.
+Reproducible test invocation from the repository root:
+
+```bash
+root=/tmp/aa98-fullsuite-linux-svnfix-20261202-84671c27
+mkdir -p "$root/tmp" "$root/results"
+export PATH=/home/mir/.dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export TMPDIR="$root/tmp"
+export TMP="$TMPDIR" TEMP="$TMPDIR" MSBUILDDISABLENODEREUSE=1
+bash tools/build/dotnet-isolated.sh test AA98_AvlnCodeStudio.slnx \
+  --framework net10.0 --disable-build-servers -m:1 -p:RestoreFallbackFolders= \
+  "-p:HostArtifactRoot=$root" --results-directory "$root/results" --nologo
+```
+
+Transcript: `tools/ReleaseAcceptance/linux-net10-fullsuite-svnfix-20261202.log`.
+The owned root was removed after Linux process and open-file checks found no
+users, and absence was verified. The Linux net10 solution test gate now passes
+for the captured code/config inventory; this does not establish a whole-repo
+immutable snapshot or a full release pass. Linux net8/net9, physical
+accessibility and Windows DAP gates remain open, and the previous Windows
+full-suite result still has no source inventory.
+
+### Linux path acceptance follow-up (2026-12-02)
+
+The AXAML Path-preview filter was rerun on WSL Ubuntu 26.04 with .NET SDK
+10.0.404 using a fresh native `/tmp` root for both `HostArtifactRoot` and
+`TMPDIR`; unlike the prior workspace-root attempt, this run used no empty
+MSBuild/NuGet sentinel files and no CLI `--artifacts-path` option. All three
+selected tests passed:
+`PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSources`,
+`ShapePreview_AppliesOnlyValidatedStaticStrokeDashArrays`, and
+`ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwise`.
+Exit code was 0. The filtered C#/AXAML/project/build/JSON source inventory had
+the same before/after SHA-256,
+`8ba4c5761ce2ab278c26c33b8cea45a67d5126c7a9453810e84183dad1f3a1ad`;
+documentation, resources and other excluded file classes are not covered.
+The build emitted 26 NU1701 lines and two net8/net9 framework-support notices,
+with no CS compiler warnings and no warning suppression. The root was removed
+after process and open-file checks reported no references, and its absence was
+verified. Reproduction from the repository root:
+
+```bash
+root=/tmp/aa98-path-preview-net10-outside-20261202-84671c27
+mkdir -p "$root/tmp" "$root/results"
+export PATH=/home/mir/.dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export TMPDIR="$root/tmp" TMP="$root/tmp" TEMP="$root/tmp" MSBUILDDISABLENODEREUSE=1
+bash tools/build/dotnet-isolated.sh test AA98_AvlnCodeStudio.Tests/AA98_AvlnCodeStudio.Tests.csproj \
+  --framework net10.0 --disable-build-servers -m:1 -p:RestoreFallbackFolders= \
+  "-p:HostArtifactRoot=$root" --results-directory "$root/results" --nologo \
+  --filter 'FullyQualifiedName~PathPreview_ParsesBoundedStaticGeometryAndRejectsDynamicOrAmbiguousSources|FullyQualifiedName~ShapePreview_AppliesOnlyValidatedStaticStrokeDashArrays|FullyQualifiedName~ShapePreview_AppliesOnlyValidatedStrokeDashOffsetsAndKeepsDefaultOtherwise' \
+  '--logger:console;verbosity=normal'
+```
+
+Transcript: `tools/ReleaseAcceptance/linux-net10-path-preview-20261202.log`.
+
+The separate Linux path-identity filter completed with 4 passed, 1 skipped,
+0 failed. Its case-alias test was skipped because case-insensitive alias
+identity cannot be meaningfully established on the native case-sensitive
+`/tmp` filesystem. The run logged 26 NU1701 lines and two framework-support
+notices, with no CS warnings. Its selected inventory comparison was affected
+by generated `obj.net` files from the concurrent workspace-root Path-preview
+run, so it does not establish an unchanged source inventory. The targeted
+Linux cases do exercise native case-sensitive temporary paths, but do not
+prove NTFS case-sensitive-directory behavior or case-insensitive non-Windows
+filesystem behavior. Transcript:
+`tools/ReleaseAcceptance/linux-path-identity-20261202.log`.
+The later parent-owned Path-preview rerun above used `/tmp`; the earlier
+agent-owned workspace root was confirmed absent. Neither focused path result
+is a full-suite or release acceptance.
+
+### Windows Fleet batch: RAD HelpText and C# framework snapshots (2026-12-02)
+
+**RAD designer capability:** Added literal editing for
+`TextBox.AutomationProperties.HelpText` with a 256-character bound and
+control-character rejection. Binding/resource expressions, qualified or
+property-element sources remain read-only; the value stays out of inert
+preview rendering. The capability/catalog, validation and undo/redo tests
+passed **4/4** on net10.0 using SDK 10.0.403. Targeted whitespace formatting
+passed for the other changed C# files; the full check reports 254 pre-existing
+whitespace diagnostics in untouched lines 1768-2098 of
+`AxamlPreviewService.cs`. No warning suppression was added. Component contract
+is documented in `AA98_AvlnCodeStudio.AxamlDesigner.UI/README.md`.
+
+**C# multi-TFM reference negotiation:** A selected TFM now applies only to
+the chosen root project; MSBuild continues to negotiate referenced projects'
+compatible TFMs. Unsaved reference source is overlaid on each negotiated
+snapshot without saving files. The two focused regressions
+`LanguageOperations_ApplyUnsavedReferenceSourcesInEachSelectedFramework` and
+`LanguageOperations_UseExplicitTargetFrameworkAcrossSharedSnapshot` passed
+individually on net10.0 with SDK 11.0.100. The related
+`RefreshProjectContextAsync_RefreshesReferencingFrameworkSnapshots` follow-up
+also passed individually (1/1). These exercise net9/net10 selection and a
+netstandard2.0/net10 reference. The service contract is documented in
+`AA98_AvlnCodeStudio.UI/Services/README.md`.
+
+An independent SDK 10.0.403 rerun of the two C# tests did not complete: after
+the VSTest host started, the run remained active for more than ten minutes
+without further reported progress. At manual stop, the runner reported one
+passed test and aborted overall. This is an incomplete testhost run, not a
+product test failure, and it is not assigned the same cause as the older-target
+protocol failures without diagnostics.
+SDK 11.0.100 isolated reruns of each test completed successfully. Restores
+still report existing NU1701 compatibility warnings for Microsoft.Build and
+Microsoft.IO.Redist and target-support warnings for Microsoft.Extensions
+11.0.0 on net8/net9; no CS compiler warnings were observed in the focused
+net10 runs. No warnings were suppressed.
+
+**MTP lifecycle audit:** No stale-identity or cancellation defect was
+reproduced. Fifteen controlled tests passed, including exact opaque-UID
+selection, structured result handling, and cancellation during discovery with
+client shutdown. Source review confirms selected execution re-discovers cases
+and requires exactly one UID match. No product or component README change was
+warranted; the audit is recorded here and in the corresponding todo. Existing
+package/target warnings and a dotnet-format workspace-load warning remain
+recorded there.
+
+These focused results do not close the broader release gates: net8/net9 test
+execution, Windows DAP, physical accessibility, and integrated RAD acceptance
+remain separate.

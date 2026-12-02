@@ -69,6 +69,18 @@ support warnings, one CS8600, and two CS8603. No supported package-level fix
 has been validated. Build success is not test success; neither full
 older-target nor Linux older-target test release acceptance is established.
 
+An official open SDK issue, [dotnet/sdk#56850](https://github.com/dotnet/sdk/issues/56850),
+reports a VSTest testhost connection-negotiation regression on SDK 11.0.100
+RTM and several servicing SDK builds, including a 10.0.404 servicing build.
+Its listed later servicing builds did not reproduce that issue. This is a
+possible upstream correlation for the SDK 10 timeout, not a proven cause or
+fix for this repository's SDK 11 `System.Text.Json` `MissingMethodException`
+or its resolved TestPlatform/TranslationLayer graph. The current Windows
+installation still has SDKs 10.0.403/11.0.100 and runtimes 8.0.33/9.0.22.
+Retest on the later servicing builds before changing dependencies; no update
+or package change has been made. See `findings.md` for exact build identifiers
+and limitations.
+
 For WSL/Linux, use the same wrapper and commands, for example:
 
 ```bash
@@ -300,8 +312,56 @@ not a pass.
   Linux pass or failure, and the Linux artifact-root cleanup could not be
   verified. The cross-platform release gate remains open; details and
   transcripts are in `findings.md`.
+- A subsequent December 2 WSL Ubuntu 26.04.1 / SDK 10.0.404 net10 retry
+  completed: **1,285 passed, 1 failed, 24 skipped**, exit 1 across seven
+  assemblies. The failure was the SVN availability probe throwing
+  `VersionControlClientNotFoundException` when `svn` was absent. It logged 32
+  NU1701 and two framework-support warning lines; no warnings were
+  suppressed. Generated fixtures were shielded from inherited workspace
+  settings by empty build/package props and targets in the owned root, a
+  test-environment limitation. An earlier unshielded run failed 18 tests.
+  Both newly owned roots were removed after process checks. Neither Linux run
+  nor the preceding Windows pass had a before/after source inventory. The
+  complete transcripts are `linux-net10-fullsuite-retry-20261202.log` and
+  `linux-net10-fullsuite-isolated-20261202.log` in this directory; see
+  `findings.md` for commands and limitations. Those runs left Linux acceptance
+  open; the net10 follow-up below supersedes that status for the inventoried
+  net10 snapshot.
+- After correcting the optional SVN probe to treat
+  `VersionControlClientNotFoundException` as inconclusive, a fresh WSL
+  Ubuntu 26.04 / SDK 10.0.404 net10 solution run completed: **1,288 passed,
+  0 failed, 22 skipped**, exit 0 across seven assemblies. It used a fresh
+  `/tmp` root for build artifacts and test fixtures, outside the workspace.
+  The SVN integration test was skipped because the client is not installed.
+  The selected C#/AXAML/project/build/JSON inventory hash matched before and
+  after: `8ba4c5761ce2ab278c26c33b8cea45a67d5126c7a9453810e84183dad1f3a1ad`.
+  This filtered inventory excludes `.vs`, `bin`, `obj`, documentation and
+  resource assets; it is not a hash of the whole repository.
+  Warnings were not suppressed: 32 NU1701 lines and two net8/net9
+  framework-support notices remain. The root was removed after process/open-
+  file checks. Transcript: `linux-net10-fullsuite-svnfix-20261202.log`.
+  Linux net10 solution tests pass for the captured code/config inventory;
+  Linux net8/net9, Windows DAP, physical accessibility and overall release
+  acceptance remain open.
 - Linux net8.0/net9.0 remain unverified; this WSL installation currently has
   only .NET 10 runtimes.
+- A focused Linux/net10 AXAML Path-preview rerun completed on WSL Ubuntu 26.04
+  with SDK 10.0.404: **3/3 passed** using a fresh native `/tmp` artifact and
+  temporary root, without workspace sentinel props or `--artifacts-path`.
+  The selected source/config inventory matched before and after at
+  `8ba4c5761ce2ab278c26c33b8cea45a67d5126c7a9453810e84183dad1f3a1ad`;
+  documentation and resources are excluded. The build reported 26 NU1701
+  lines, two net8/net9 framework-support notices and no CS warnings. The
+  owned root was removed and verified absent. Log:
+  `linux-net10-path-preview-20261202.log`.
+- The separate Linux path-identity filter passed 4 tests and skipped one
+  case-alias test, with no failures. The alias test is not meaningful on
+  case-sensitive `/tmp`; this run does not cover NTFS case-sensitive
+  directories or case-insensitive non-Windows filesystems. Its inventory
+  comparison was affected by generated `obj.net` files from a concurrent
+  workspace-root test, so no unchanged-inventory claim is made. Log:
+  `linux-path-identity-20261202.log`. These focused path tests do not alter
+  full-suite or release-gate status.
 - The Workbench architecture, MVVM, and project-settings desktop smokes exited
   successfully on Windows. All three flows also have prior successful
   WSLg/Linux acceptance records.
