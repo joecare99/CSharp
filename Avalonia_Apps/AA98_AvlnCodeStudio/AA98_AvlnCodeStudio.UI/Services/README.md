@@ -29,6 +29,14 @@ open-buffer text is applied to every linked Roslyn document in the snapshot.
 Each project still parses that text with its own framework and compilation
 settings; no project or source files are saved.
 
+For a selected multi-target project, the selected framework applies to that
+project only. MSBuild still negotiates each `ProjectReference` against that
+referenced project's target frameworks (for example, a `net9.0` consumer can
+use a `netstandard2.0` reference even if it also targets `net10.0`). Open source
+buffers in that reference graph are overlaid on the negotiated project
+snapshots; a referenced project must not inherit the consumer's framework just
+because language services selected it.
+
 The workbench discards a result if the workspace, selected framework, editor,
 caret, source text, or open-document snapshots change while it is computed.
 Requests support cancellation, including while waiting for the workspace gate.

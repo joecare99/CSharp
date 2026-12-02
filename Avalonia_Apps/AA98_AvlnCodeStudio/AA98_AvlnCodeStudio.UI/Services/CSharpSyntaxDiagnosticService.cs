@@ -1871,9 +1871,25 @@ public sealed class CSharpSyntaxDiagnosticService : System.IDisposable
         }
 
         HostServices hostServices = CreateHostServices();
-        Dictionary<string, string> globalProperties = normalizedFramework.Length == 0
-            ? new(StringComparer.OrdinalIgnoreCase)
-            : new(StringComparer.OrdinalIgnoreCase) { ["TargetFramework"] = normalizedFramework };
+        Dictionary<string, string> globalProperties = new(StringComparer.OrdinalIgnoreCase);
+        if (normalizedFramework.Length > 0)
+        {
+            string targetFrameworkPropsPath = Path.Combine(
+                AppContext.BaseDirectory,
+                "Services",
+                "LanguageServiceTargetFramework.props");
+            if (!File.Exists(targetFrameworkPropsPath))
+            {
+                throw new FileNotFoundException(
+                    "The language-service target-framework property file is unavailable.",
+                    targetFrameworkPropsPath);
+            }
+
+            globalProperties["LanguageServiceRootProjectPath"] = normalizedProjectPath;
+            globalProperties["LanguageServiceTargetFramework"] = normalizedFramework;
+            globalProperties["CustomBeforeMicrosoftCommonProps"] = targetFrameworkPropsPath;
+        }
+
         MSBuildWorkspace workspace = MSBuildWorkspace.Create(globalProperties, hostServices);
         try
         {
