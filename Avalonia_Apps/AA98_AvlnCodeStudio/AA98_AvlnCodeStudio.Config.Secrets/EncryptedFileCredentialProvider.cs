@@ -203,11 +203,37 @@ public sealed class EncryptedFileCredentialProvider : ICredentialProvider, IDisp
         try
         {
             ThrowIfDisposed();
-            CredentialProviderAvailability availability = _key is not null
-                ? CredentialProviderAvailability.Available
-                : IsInitialized
+            cancellationToken.ThrowIfCancellationRequested();
+            CredentialProviderAvailability availability;
+            if (_key is not null)
+            {
+                try
+                {
+                    EnsureLoadedFileUnchanged();
+                    availability = CredentialProviderAvailability.Available;
+                }
+                catch (FileNotFoundException)
+                {
+                    ClearSession();
+                    availability = CredentialProviderAvailability.Unavailable;
+                }
+                catch (IOException)
+                {
+                    ClearSession();
+                    availability = CredentialProviderAvailability.Locked;
+                }
+                catch (InvalidDataException)
+                {
+                    ClearSession();
+                    availability = CredentialProviderAvailability.Unavailable;
+                }
+            }
+            else
+            {
+                availability = IsInitialized
                     ? CredentialProviderAvailability.Locked
                     : CredentialProviderAvailability.Unavailable;
+            }
             return new CredentialProviderStatus(ProviderId, availability);
         }
         finally
