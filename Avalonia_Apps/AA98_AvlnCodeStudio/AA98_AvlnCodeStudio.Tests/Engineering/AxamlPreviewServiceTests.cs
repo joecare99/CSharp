@@ -1821,6 +1821,69 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void TextBoxAutomationHelpText_IsLiteralEditableAndAmbiguousSourcesStayInert()
+    {
+        AxamlPreviewService service = new();
+        const string literalMarkup =
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.HelpText='Masked input' />";
+        AxamlPreviewNode literal = service.Parse(literalMarkup);
+        AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(
+            literal,
+            "AutomationProperties.HelpText");
+
+        Assert.IsFalse(descriptor.IsReadOnly);
+        Assert.AreEqual(AxamlPropertyEditorKind.Text, descriptor.EditorKind);
+        Assert.AreEqual("Masked input", descriptor.Value);
+        Assert.IsNull(descriptor.ValidationError);
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBox",
+            "AutomationProperties.HelpText",
+            new string('x', 257)));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBox",
+            "AutomationProperties.HelpText",
+            "Password input\nwith a line break"));
+        Assert.IsFalse(literal.RenderProperties.ContainsKey("AutomationProperties.HelpText"));
+        string updated = service.UpdateAttribute(
+            literalMarkup,
+            literal,
+            "AutomationProperties.HelpText",
+            "Masked & private");
+        StringAssert.Contains(updated, "AutomationProperties.HelpText='Masked &amp; private'");
+        Assert.AreEqual(
+            "Masked & private",
+            AxamlPropertyValueValidator.Describe(
+                service.Parse(updated),
+                "AutomationProperties.HelpText").Value);
+
+        AxamlPreviewNode bound = service.Parse(
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.HelpText='{Binding HelpText}' />");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(bound, "AutomationProperties.HelpText").IsReadOnly);
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            service.UpdateAttribute(
+                "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.HelpText='Literal' />",
+                service.Parse("<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.HelpText='Literal' />"),
+                "AutomationProperties.HelpText",
+                "{Binding HelpText}"));
+
+        AxamlPreviewNode qualified = service.Parse(
+            "<TextBox xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.HelpText='Literal' av:AutomationProperties.HelpText='Qualified' />");
+        AxamlPropertyDescriptor qualifiedDescriptor = AxamlPropertyValueValidator.Describe(
+            qualified,
+            "AutomationProperties.HelpText");
+        Assert.IsTrue(qualifiedDescriptor.IsReadOnly);
+        StringAssert.Contains(qualifiedDescriptor.ReadOnlyReason!, "ambiguous");
+        Assert.IsFalse(qualified.RenderProperties.ContainsKey("AutomationProperties.HelpText"));
+
+        AxamlPreviewNode propertyElement = service.Parse(
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.HelpText='Literal'><TextBox.AutomationProperties.HelpText>Property element</TextBox.AutomationProperties.HelpText></TextBox>");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+            propertyElement,
+            "AutomationProperties.HelpText").IsReadOnly);
+        Assert.IsFalse(propertyElement.RenderProperties.ContainsKey("AutomationProperties.HelpText"));
+    }
+
+    [TestMethod]
     public void Parse_RejectsExcessiveControlNesting()
     {
         string axaml = "<StackPanel>";

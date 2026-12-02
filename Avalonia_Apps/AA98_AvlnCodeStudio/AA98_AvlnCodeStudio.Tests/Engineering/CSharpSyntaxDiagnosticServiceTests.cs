@@ -1281,6 +1281,81 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
     }
 
     [TestMethod]
+    public async Task LanguageOperations_ApplyUnsavedReferenceSourcesInEachSelectedFramework()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AA98_RoslynReferenceFramework_{Guid.NewGuid():N}");
+        string consumerDirectory = Path.Combine(root, "Consumer");
+        string libraryDirectory = Path.Combine(root, "Library");
+        Directory.CreateDirectory(consumerDirectory);
+        Directory.CreateDirectory(libraryDirectory);
+        try
+        {
+            string consumerProject = Path.Combine(consumerDirectory, "Consumer.csproj");
+            string libraryProject = Path.Combine(libraryDirectory, "Library.csproj");
+            string consumerPath = Path.Combine(consumerDirectory, "Consumer.cs");
+            string libraryPath = Path.Combine(libraryDirectory, "Library.cs");
+            const string librarySaved = """
+                #if NETSTANDARD2_0
+                public class Library { public int Value => 1; }
+                #else
+                public class Library { public string Value => ""; }
+                #endif
+                """;
+            await File.WriteAllTextAsync(consumerProject, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup>
+                  <ItemGroup><ProjectReference Include="../Library/Library.csproj" /></ItemGroup>
+                </Project>
+                """);
+            await File.WriteAllTextAsync(libraryProject, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks></PropertyGroup>
+                </Project>
+                """);
+            const string consumerSaved = """
+                #if NET9_0
+                public class Consumer { public long Read() => new Library().Value; }
+                #else
+                public class Consumer { public string Read() => new Library().Value; }
+                #endif
+                """;
+            await File.WriteAllTextAsync(consumerPath, consumerSaved);
+            await File.WriteAllTextAsync(libraryPath, librarySaved);
+            await RunFixtureAsync("restore", consumerProject);
+            await RunFixtureAsync("build", consumerProject);
+
+            CSharpWorkspace workspace = new CSharpWorkspaceLoader().Load(consumerProject);
+            using CSharpSyntaxDiagnosticService service = new();
+            const string consumerDraft =
+                "public class Consumer { public object Read() => new Library().Value; }";
+            string libraryDraft = """
+                #if NETSTANDARD2_0
+                public class Library { public long Value => 2; }
+                #else
+                public class Library { public bool Value => true; }
+                #endif
+                """;
+            Dictionary<string, string> openDocuments = new() { [libraryPath] = libraryDraft };
+            int position = consumerDraft.LastIndexOf("Value", StringComparison.Ordinal);
+
+            string? net9Info = await service.GetQuickInfoAsync(
+                consumerDraft, consumerPath, position, workspace,
+                openDocumentTexts: openDocuments, targetFramework: "net9.0");
+            string? net10Info = await service.GetQuickInfoAsync(
+                consumerDraft, consumerPath, position, workspace,
+                openDocumentTexts: openDocuments, targetFramework: "net10.0");
+
+            StringAssert.Contains(net9Info, "long Library.Value");
+            StringAssert.Contains(net10Info, "bool Library.Value");
+            Assert.AreEqual(librarySaved, await File.ReadAllTextAsync(libraryPath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task RefreshProjectContextAsync_RefreshesReferencingFrameworkSnapshots()
     {
         string root = Path.Combine(AppContext.BaseDirectory, $"LanguageRefresh_{Guid.NewGuid():N}");

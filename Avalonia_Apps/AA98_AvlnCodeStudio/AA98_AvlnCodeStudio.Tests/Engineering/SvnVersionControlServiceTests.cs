@@ -1,10 +1,10 @@
 #if NET10_0
+using AA98_AvlnCodeStudio.Base.Versioning.Services;
 using AA98_AvlnCodeStudio.Base.Versioning.Models;
 using AA98_AvlnCodeStudio.Versioning.Svn.Services;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -165,7 +165,7 @@ public sealed class SvnVersionControlServiceTests
                 Path.GetTempPath(),
                 ["--version", "--quiet"]);
         }
-        catch (Win32Exception)
+        catch (VersionControlClientNotFoundException)
         {
             Assert.Inconclusive("The SVN command-line client is not available for the integration test.");
         }

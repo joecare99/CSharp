@@ -2244,6 +2244,28 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public async Task TextBoxAutomationHelpText_IsEditableAndUndoable()
+    {
+        AxamlDesignerViewModel viewModel = new();
+        viewModel.LoadMarkup(
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.HelpText='Password input; characters are masked.' />");
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+
+        var helpText = viewModel.PropertyProvider.Properties.Single(
+            static property => property.Name == "AutomationProperties.HelpText");
+        Assert.IsTrue(helpText.TrySetValue("Password input."));
+        await viewModel.PropertyProvider.ApplyAsync();
+        Assert.AreEqual("Password input.", viewModel.PreviewRoot!.Properties["AutomationProperties.HelpText"]);
+
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual(
+            "Password input; characters are masked.",
+            viewModel.PreviewRoot!.Properties["AutomationProperties.HelpText"]);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual("Password input.", viewModel.PreviewRoot!.Properties["AutomationProperties.HelpText"]);
+    }
+
+    [TestMethod]
     public async Task GridSpacing_IsEditableAndUndoable()
     {
         AxamlDesignerViewModel viewModel = new();
@@ -3993,7 +4015,7 @@ public sealed class AxamlDesignerViewModelTests
             "<Window xmlns='https://github.com/avaloniaui' xmlns:custom='using:Sample'><TextBox /><custom:SpecialEditor /></Window>");
 
         viewModel.SelectedNode = viewModel.PreviewRoot!.Children[0];
-        StringAssert.Contains(viewModel.SelectedCapabilityText, "Editable: AcceptsReturn, AcceptsTab, Background, BorderBrush, BorderThickness, ClipToBounds, CornerRadius, FlowDirection, FontFamily, FontSize, FontStretch, FontStyle, FontWeight, Foreground, Height, HorizontalAlignment, HorizontalContentAlignment, IsReadOnly, IsVisible, LineHeight, Margin, MaxHeight, MaxLength, MaxLines, MaxWidth, MinHeight, MinLines, MinWidth, Opacity, Padding, PasswordChar, PlaceholderForeground, PlaceholderText, Text, TextAlignment, TextWrapping, UseFloatingPlaceholder, UseLayoutRounding, VerticalAlignment, VerticalContentAlignment, Width, IsEnabled");
+        StringAssert.Contains(viewModel.SelectedCapabilityText, "Editable: AcceptsReturn, AcceptsTab, AutomationProperties.HelpText, Background, BorderBrush, BorderThickness, ClipToBounds, CornerRadius, FlowDirection, FontFamily, FontSize, FontStretch, FontStyle, FontWeight, Foreground, Height, HorizontalAlignment, HorizontalContentAlignment, IsReadOnly, IsVisible, LineHeight, Margin, MaxHeight, MaxLength, MaxLines, MaxWidth, MinHeight, MinLines, MinWidth, Opacity, Padding, PasswordChar, PlaceholderForeground, PlaceholderText, Text, TextAlignment, TextWrapping, UseFloatingPlaceholder, UseLayoutRounding, VerticalAlignment, VerticalContentAlignment, Width, IsEnabled");
         StringAssert.Contains(viewModel.SelectedCapabilityText, "Binding analysis: Text");
         StringAssert.Contains(viewModel.SelectedCapabilityText, "MVVM generation: supported for named controls");
 
