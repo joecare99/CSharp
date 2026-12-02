@@ -473,7 +473,7 @@ public sealed class NetCoreDbgDebugSessionService : IDebugSessionService
             session.InitialStop.TrySetResult(false);
         }
 
-        SessionEventReceived?.Invoke(this, new DebugSessionEventArgs
+        DebugSessionEventArgs eventArgs = new()
         {
             SessionId = session.SessionId,
             EventName = eventName,
@@ -484,7 +484,28 @@ public sealed class NetCoreDbgDebugSessionService : IDebugSessionService
                 ? eventThreadId
                 : null,
             Output = ReadOptionalString(body, "output"),
-        });
+        };
+        EventHandler<DebugSessionEventArgs>? handlers = SessionEventReceived;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (EventHandler<DebugSessionEventArgs> handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                handler(this, eventArgs);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError(
+                    "Debugger session event handler failed for session '{0}' event '{1}': {2}",
+                    session.SessionId,
+                    eventName,
+                    exception);
+            }
+        }
     }
 
     private static string? ReadOptionalString(JsonElement element, string propertyName)

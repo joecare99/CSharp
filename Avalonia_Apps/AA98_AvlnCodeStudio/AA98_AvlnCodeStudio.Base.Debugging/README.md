@@ -10,3 +10,7 @@ a canceled UI request cannot discard the session while leaving its target
 attached. The adapter is given two seconds to exit after disconnect; if it
 does not, only the adapter process is terminated. Launch sessions continue to
 use `terminateDebuggee: true`.
+
+Exceptions thrown by `SessionEventReceived` subscribers are traced and isolated
+per handler. A UI or extension callback failure therefore does not stop the DAP
+reader or interrupt communication with the debug adapter.
