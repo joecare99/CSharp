@@ -4,7 +4,18 @@
 
 ### Dependency and runtime review
 
-The Linux Secret Service backend uses `Ace4896.DBus.Services.Secrets` 1.6.0 (MIT); the inspected restore resolves `Tmds.DBus.Protocol` 0.92.0, which includes the fix for [GHSA-xrw6-gwf8-vvr9](https://github.com/tmds/Tmds.DBus/security/advisories/GHSA-xrw6-gwf8-vvr9). No published advisory for `Ace4896.DBus.Services.Secrets` 1.6.0 was listed in the GitHub NuGet advisory query at review time; this was not a complete audit of every transitive dependency. Windows credential storage uses the OS Credential Manager API; the encrypted file vault uses .NET AES-GCM and PBKDF2.
+The bounded dependency review was run on 2026-12-02 against the restored `net8.0`, `net9.0`, and `net10.0` graphs. The Linux Secret Service graph contains:
+
+| Package | Scope and targets | License evidence |
+| --- | --- | --- |
+| `Ace4896.DBus.Services.Secrets` 1.6.0 | Direct; all three TFMs | [NuGet metadata: MIT](https://api.nuget.org/v3-flatcontainer/ace4896.dbus.services.secrets/1.6.0/ace4896.dbus.services.secrets.nuspec) |
+| `Tmds.DBus.Generator` 0.92.0 | Transitive; all three TFMs | [NuGet nuspec](https://api.nuget.org/v3-flatcontainer/tmds.dbus.generator/0.92.0/tmds.dbus.generator.nuspec) has no license field; upstream `COPYING` at commit [`282aceb`](https://github.com/tmds/Tmds.DBus/blob/282acebca8d4e4e3ba211646ac650911ee94edfd/COPYING) is MIT-style |
+| `Tmds.DBus.Protocol` 0.92.0 | Transitive; all three TFMs | [NuGet metadata: MIT](https://api.nuget.org/v3-flatcontainer/tmds.dbus.protocol/0.92.0/tmds.dbus.protocol.nuspec) |
+| `System.IO.Pipelines` 8.0.0 | Transitive; `net8.0` only | [NuGet metadata: MIT](https://api.nuget.org/v3-flatcontainer/system.io.pipelines/8.0.0/system.io.pipelines.nuspec) |
+
+The graph was rechecked with a forced normal restore; no package/version graph changed, and the asset content hashes matched the NuGet cache package hashes. No project manifest was changed. NuGet vulnerability-feed and GitHub advisory queries were checked for the resolved versions, including reviewed, unreviewed, and malware advisory types. No matching advisory was found for these versions. The feed includes [GHSA-xrw6-gwf8-vvr9](https://github.com/advisories/GHSA-xrw6-gwf8-vvr9); `Tmds.DBus.Protocol` 0.92.0 contains the fix. Its related `System.IO.Pipelines` advisory applies to 4.5.0, not the resolved 8.0.0. This is bounded advisory-database coverage, not a guarantee of safety; runtime/framework components, undisclosed issues, and other deployment graphs were outside scope. The generator package's missing NuGet license field is not replaced by the upstream license evidence.
+
+Windows credential storage uses the OS Credential Manager API; the encrypted file vault uses .NET AES-GCM and PBKDF2. The project conditionally targets `net8.0`, `net9.0` and `net10.0` depending on the installed SDK. As of November 13, 2026, .NET 8 and .NET 9 are out of support (since November 10, 2026); deploy this component on a supported runtime such as .NET 10. The older target frameworks remain for compatibility/build coverage and do not imply that those runtimes continue receiving security updates. See Microsoft's [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy).
 
 The project conditionally targets `net8.0`, `net9.0` and `net10.0` depending on the installed SDK. As of November 13, 2026, .NET 8 and .NET 9 are out of support (since November 10, 2026); deploy this component on a supported runtime such as .NET 10. The older target frameworks remain for compatibility/build coverage and do not imply that those runtimes continue receiving security updates. See Microsoft's [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy).
 
