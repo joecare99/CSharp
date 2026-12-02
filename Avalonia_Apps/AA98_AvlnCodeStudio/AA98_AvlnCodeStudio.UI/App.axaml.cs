@@ -307,7 +307,8 @@ namespace AA98_AvlnCodeStudio.UI
                 serviceProvider.GetRequiredService<CredentialProviderCatalog>(),
                 testDiscoveryService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.ITestDiscoveryService>(),
                 testCaseExecutionService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.ITestCaseExecutionService>(),
-                mtpTestService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.MtpServerModeTestService>()));
+                mtpTestService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.MtpServerModeTestService>(),
+                mtpProjectExecutionService: serviceProvider.GetRequiredService<AA98_AvlnCodeStudio.Base.Testing.Services.IMtpProjectTestExecutionService>()));
             services.AddSingleton<MainWindow>(serviceProvider =>
                 new MainWindow(
                     serviceProvider.GetRequiredService<MainWindowViewModel>(),

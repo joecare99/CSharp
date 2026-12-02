@@ -182,7 +182,7 @@
     <value>Build and Discover Test Cases</value>
   </data>
   <data name="UseMtpTestRunnerText" xml:space="preserve">
-    <value>Use MTP server mode for discovery and selected cases (debugging unavailable)</value>
+    <value>Use MTP server mode for discovery, whole-project and selected-case runs (debugging unavailable)</value>
   </data>
   <data name="AdapterDiscoveryCancellationPendingText" xml:space="preserve">
     <value>Cancellation requested for test discovery. Project actions remain unavailable until the discovery action returns. This does not confirm that all runner or testhost processes have exited.</value>

@@ -34,5 +34,5 @@
   <data name="ImageSaveLocalOnlyText" xml:space="preserve"><value>Wählen Sie ein lokales PNG-Ziel aus.</value></data>
   <data name="ImageSaveExistingText" xml:space="preserve"><value>Wählen Sie eine neue PNG-Datei; vorhandene Dateien werden nicht überschrieben.</value></data>
   <data name="AdapterDiscoveryCancellationPendingText" xml:space="preserve"><value>Der Abbruch der Testentdeckung wurde angefordert. Projektaktionen bleiben gesperrt, bis der Entdeckungsauftrag zurückkehrt. Das bestätigt nicht, dass alle Runner- oder Testhost-Prozesse beendet sind.</value></data>
-  <data name="UseMtpTestRunnerText" xml:space="preserve"><value>MTP-Servermodus für Testsuche und ausgewählte Tests verwenden (Debuggen nicht verfügbar)</value></data>
+  <data name="UseMtpTestRunnerText" xml:space="preserve"><value>MTP-Servermodus für Testsuche, vollständige Projekt- und ausgewählte Testläufe verwenden (Debuggen nicht verfügbar)</value></data>
 </root>

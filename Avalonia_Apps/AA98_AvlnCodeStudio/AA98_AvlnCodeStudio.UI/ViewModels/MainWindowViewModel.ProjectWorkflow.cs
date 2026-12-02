@@ -28,6 +28,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
         private readonly ITestCaseExecutionService _testCaseExecutionService;
         private readonly ITestDiscoveryService _mtpTestDiscoveryService;
         private readonly ITestCaseExecutionService _mtpTestCaseExecutionService;
+        private readonly IMtpProjectTestExecutionService _mtpProjectTestExecutionService;
         private long _projectWorkflowRevision;
         private bool _updatingProjectInspection;
         private bool _projectActionInProgress;
@@ -158,7 +159,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             SelectedDiscoveredTestCase = null;
             DiscoveredTestCases.Clear();
             ProjectWorkflowStatus = value
-                ? "MTP server mode selected for discovery and selected-case execution; debugging is not supported."
+                ? "MTP server mode selected for discovery, whole-project and selected-case execution; debugging is not supported."
                 : "VSTest selected for discovery and selected-case execution.";
         }
 
@@ -622,6 +623,7 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             ProjectTargetInspection approved = ProjectInspection!;
             CSharpWorkspace workspace = Workspace!;
             long revision = Interlocked.Read(ref _projectWorkflowRevision);
+            bool useMtpProjectRun = testMethod is null && UseMtpTestRunner;
             SetProjectActionBusy(true);
             try
             {
@@ -643,14 +645,27 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
                 {
                     request.Targets.Add(testMethod);
                 }
-                TestRunSummary summary = await _testExecutionService.RunTestsAsync(request, cancellationToken);
+                TestRunSummary summary;
+                if (useMtpProjectRun)
+                {
+                    string assemblyPath = await PrepareTestAssemblyAsync(
+                        approved, context, workspace, revision, cancellationToken);
+                    summary = await _mtpProjectTestExecutionService.RunProjectAsync(
+                        assemblyPath,
+                        Path.GetDirectoryName(context.Project.ProjectPath)!,
+                        cancellationToken);
+                }
+                else
+                {
+                    summary = await _testExecutionService.RunTestsAsync(request, cancellationToken);
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 ThrowIfProjectSelectionChanged(workspace, revision);
                 await ApplyTestDiagnosticsAsync(summary, workspace, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 ThrowIfProjectSelectionChanged(workspace, revision);
                 UpdateProjectTestResults(summary);
-                ProjectWorkflowStatus = $"Project tests ({context.Project.Name}): {summary.Outcome} ({summary.TotalCount} total).";
+                ProjectWorkflowStatus = $"{(useMtpProjectRun ? "MTP project tests" : "Project tests")} ({context.Project.Name}): {summary.Outcome} ({summary.TotalCount} total).";
                 Editor.StatusText = ProjectWorkflowStatus;
                 Editor.NotificationText =
                     $"Project tests: {summary.PassedCount} passed, {summary.FailedCount} failed, {summary.SkippedCount} skipped.";

@@ -148,7 +148,8 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             ITestDiscoveryService? testDiscoveryService = null,
             ITestCaseExecutionService? testCaseExecutionService = null,
             ITestDiscoveryService? mtpTestService = null,
-            ITestCaseExecutionService? mtpCaseExecutionService = null)
+            ITestCaseExecutionService? mtpCaseExecutionService = null,
+            IMtpProjectTestExecutionService? mtpProjectExecutionService = null)
         {
             _editorWorkspace = editorWorkspace ?? new EditorDocumentWorkspace(editorComponent);
             _workspaceLoader = workspaceLoader ?? new CSharpWorkspaceLoader();
@@ -174,6 +175,9 @@ namespace AA98_AvlnCodeStudio.UI.ViewModels
             _mtpTestDiscoveryService = mtpTestService ?? new MtpServerModeTestService();
             _mtpTestCaseExecutionService = mtpCaseExecutionService
                 ?? mtpTestService as ITestCaseExecutionService
+                ?? new MtpServerModeTestService();
+            _mtpProjectTestExecutionService = mtpProjectExecutionService
+                ?? mtpTestService as IMtpProjectTestExecutionService
                 ?? new MtpServerModeTestService();
             _aiChatService = aiChatService;
             _aiSettings = aiSettings;
