@@ -71,6 +71,8 @@ public sealed class AxamlPreviewNode
 
     public bool HasUnsafeIsHitTestVisibleSource { get; init; }
 
+    public bool HasUnsafeAutomationHelpTextSource { get; init; }
+
     /// <summary>The legacy WrapPanel-specific view of the orientation source flag.</summary>
     public bool HasUnsafeWrapPanelOrientationSource
     {

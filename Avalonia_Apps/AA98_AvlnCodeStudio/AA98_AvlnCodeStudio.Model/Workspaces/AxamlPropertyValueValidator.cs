@@ -332,6 +332,13 @@ public static class AxamlPropertyValueValidator
                 : "Enter an image source reference of at most 256 characters without control characters.";
         }
 
+        if (controlType == "TextBox" && propertyName == "AutomationProperties.HelpText")
+        {
+            return value.Length <= 256 && !value.Any(char.IsControl)
+                ? null
+                : "Enter help text of at most 256 characters without control characters.";
+        }
+
         if (propertyName is "Text" or "Content" or "Header" or "Icon" or "PlaceholderText" or "OffContent" or "OnContent" or "GroupName" or "CommandParameter")
         {
             return null;
@@ -783,6 +790,11 @@ public static class AxamlPropertyValueValidator
         if (propertyName == "IsHitTestVisible" && node.HasUnsafeIsHitTestVisibleSource)
         {
             return "Qualified or property-element IsHitTestVisible is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.HelpText" && node.HasUnsafeAutomationHelpTextSource)
+        {
+            return "Qualified or property-element AutomationProperties.HelpText is ambiguous and read-only.";
         }
 
         if (propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)

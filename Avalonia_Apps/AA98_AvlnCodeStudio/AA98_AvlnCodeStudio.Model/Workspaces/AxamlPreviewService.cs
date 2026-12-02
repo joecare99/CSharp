@@ -106,6 +106,7 @@ public sealed class AxamlPreviewService
             && !(propertyName == "PasswordChar" && node.HasUnsafePasswordCharSource)
             && !(propertyName == "Background" && node.HasUnsafeGridBackgroundSource)
             && !(propertyName == "IsHitTestVisible" && node.HasUnsafeIsHitTestVisibleSource)
+            && !(propertyName == "AutomationProperties.HelpText" && node.HasUnsafeAutomationHelpTextSource)
             && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
@@ -156,6 +157,17 @@ public sealed class AxamlPreviewService
 
     public string UpdateAttribute(string axaml, AxamlPreviewNode node, string propertyName, string value)
     {
+        ArgumentNullException.ThrowIfNull(axaml);
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
+        ArgumentNullException.ThrowIfNull(value);
+
+        if (propertyName == "AutomationProperties.HelpText"
+            && AxamlPropertyValueValidator.Validate(node.TypeName, propertyName, value) is { } validationError)
+        {
+            throw new InvalidOperationException($"The '{propertyName}' value is invalid: {validationError}");
+        }
+
         if (propertyName is "Canvas.Left" or "Canvas.Top" or "Canvas.Right" or "Canvas.Bottom" && node.ParentTypeName == "Canvas")
         {
             return UpdateCanvasPosition(axaml, node, propertyName, value);
@@ -1898,6 +1910,7 @@ public sealed class AxamlPreviewService
             HasUnsafePasswordCharSource = node.HasUnsafePasswordCharSource,
             HasUnsafeGridBackgroundSource = node.HasUnsafeGridBackgroundSource,
             HasUnsafeIsHitTestVisibleSource = node.HasUnsafeIsHitTestVisibleSource,
+            HasUnsafeAutomationHelpTextSource = node.HasUnsafeAutomationHelpTextSource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
             CanAppendChildren = false,
@@ -2355,6 +2368,15 @@ public sealed class AxamlPreviewService
         {
             previewProperties.Remove("IsHitTestVisible");
         }
+        bool unsafeAutomationHelpTextSource = typeName == "TextBox"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.HelpText"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.HelpText", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "AutomationProperties.HelpText"))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.HelpText"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.HelpText", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.HelpText");
         bool unsafeTextWrapping = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextWrapping" || attribute.Name.LocalName.EndsWith(".TextWrapping", StringComparison.Ordinal))
@@ -2511,6 +2533,7 @@ public sealed class AxamlPreviewService
             HasUnsafePasswordCharSource = unsafePasswordCharSource,
             HasUnsafeGridBackgroundSource = unsafeGridBackgroundSource,
             HasUnsafeIsHitTestVisibleSource = unsafeIsHitTestVisibleSource,
+            HasUnsafeAutomationHelpTextSource = unsafeAutomationHelpTextSource,
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
             CanAppendChildren = canAppendChildren,
