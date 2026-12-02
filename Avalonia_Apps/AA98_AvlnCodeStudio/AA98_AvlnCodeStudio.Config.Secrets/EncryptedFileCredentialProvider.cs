@@ -225,7 +225,7 @@ public sealed class EncryptedFileCredentialProvider : ICredentialProvider, IDisp
                 catch (InvalidDataException)
                 {
                     ClearSession();
-                    availability = CredentialProviderAvailability.Unavailable;
+                    availability = CredentialProviderAvailability.Locked;
                 }
             }
             else
@@ -770,25 +770,43 @@ public sealed class EncryptedFileCredentialProvider : ICredentialProvider, IDisp
             throw new InvalidOperationException("The unlocked vault has no file snapshot.");
         }
 
-        byte[] currentFile = ReadVaultFile();
+        EnsureFileHashMatches(_loadedFileHash);
+    }
+
+    private void EnsureFileHashMatches(byte[] expectedFileHash)
+    {
         try
         {
-            byte[] currentHash = SHA256.HashData(currentFile);
+            byte[] currentFile = ReadVaultFile();
             try
             {
-                if (!CryptographicOperations.FixedTimeEquals(currentHash, _loadedFileHash))
+                byte[] currentHash = SHA256.HashData(currentFile);
+                try
                 {
-                    throw new IOException("The vault file changed outside this provider. Lock and reopen it before retrying.");
+                    if (!CryptographicOperations.FixedTimeEquals(currentHash, expectedFileHash))
+                    {
+                        throw new IOException("The vault file changed outside this provider. Lock and reopen it before retrying.");
+                    }
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(currentHash);
                 }
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(currentHash);
+                CryptographicOperations.ZeroMemory(currentFile);
             }
         }
-        finally
+        catch (IOException)
         {
-            CryptographicOperations.ZeroMemory(currentFile);
+            ClearSession();
+            throw;
+        }
+        catch (InvalidDataException)
+        {
+            ClearSession();
+            throw;
         }
     }
 
@@ -858,26 +876,7 @@ public sealed class EncryptedFileCredentialProvider : ICredentialProvider, IDisp
             cancellationToken.ThrowIfCancellationRequested();
             if (expectedFileHash is not null)
             {
-                byte[] currentFile = ReadVaultFile();
-                try
-                {
-                    byte[] currentHash = SHA256.HashData(currentFile);
-                    try
-                    {
-                        if (!CryptographicOperations.FixedTimeEquals(currentHash, expectedFileHash))
-                        {
-                            throw new IOException("The vault file changed outside this provider. Lock and reopen it before retrying.");
-                        }
-                    }
-                    finally
-                    {
-                        CryptographicOperations.ZeroMemory(currentHash);
-                    }
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(currentFile);
-                }
+                EnsureFileHashMatches(expectedFileHash);
             }
             else if (File.Exists(_vaultPath))
             {
