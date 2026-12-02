@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AA98_AvlnCodeStudio.UI;
 using AA98_AvlnCodeStudio.UI.Controls;
@@ -69,14 +70,17 @@ internal static class Program
         finally
         {
             SmokeApplication.Services?.Dispose();
-            Directory.Delete(s_root, recursive: true);
+            DeleteSmokeRoot();
         }
     }
 
     private static async void RunAsync()
     {
-        IClassicDesktopStyleApplicationLifetime desktop =
-            (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            throw new InvalidOperationException("The Workbench debug smoke requires a classic desktop lifetime.");
+        }
+
         int exitCode = 0;
         MainWindowViewModel? workbench = null;
         try
@@ -213,6 +217,28 @@ internal static class Program
         throw new TimeoutException($"Timed out waiting for {description}.");
     }
 
+    private static void DeleteSmokeRoot()
+    {
+        const int maximumAttempts = 20;
+        for (int attempt = 0; attempt < maximumAttempts; attempt++)
+        {
+            if (!Directory.Exists(s_root))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.Delete(s_root, recursive: true);
+                return;
+            }
+            catch (IOException) when (attempt + 1 < maximumAttempts)
+            {
+                Thread.Sleep(TimeSpan.FromMilliseconds(250));
+            }
+        }
+    }
+
     private static void Check(bool condition, string message)
     {
         if (!condition)
@@ -236,8 +262,11 @@ internal static class Program
 
         public override void OnFrameworkInitializationCompleted()
         {
-            IClassicDesktopStyleApplicationLifetime desktop =
-                (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+            if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                throw new InvalidOperationException("The Workbench debug smoke requires a classic desktop lifetime.");
+            }
+
             Services = App.CreateServiceProvider(
                 () => desktop.MainWindow,
                 userConfigRoot: Path.Combine(s_root, "config"),

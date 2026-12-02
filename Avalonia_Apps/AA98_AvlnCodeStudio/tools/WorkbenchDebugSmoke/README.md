@@ -15,6 +15,47 @@ inspection, build, runtime refresh and DAP services. It verifies stop-at-entry,
 a source breakpoint, stack and local-variable inspection, step-over, continue
 and stop. The temporary project uses no user source files or credentials.
 
+## Windows launch acceptance (2026-12-03)
+
+The real Windows/net10 Workbench launch smoke passed with SDK 11.0.100 and
+the official Samsung NetCoreDbg 3.2.0-1092 Windows x64 release. Its archive
+was verified against the published SHA-256
+`3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a`; the
+adapter was staged under `CSharp\Temp`, and `AVLN_NETCOREDBG_PATH`, `TEMP` and
+`TMP` were scoped to the smoke process. The real Workbench inspected and built
+the selected project, stopped at entry and a source breakpoint, read stack
+and local state, stepped over, continued and stopped.
+
+The first attempt completed those debug actions but exited with an
+`IOException` while deleting its temporary fixture; its output also contained
+two AVA2003 lifetime-cast warnings. `Program.cs` now validates desktop
+lifetime types with pattern matching and retries transient `IOException`s
+during fixture deletion up to 20 times at 250 ms intervals. Exhausting the
+retries remains a visible failure. The fresh retry exited 0, removed its
+fixture, and contained no AVA2003 or compiler-warning diagnostics. Existing
+NU1701 and net8/net9 framework-support warnings remain. The first-attempt and
+passing transcripts, with hashes and exact warning notes, are preserved in
+`tools\ReleaseAcceptance\workbench-project-debug-win-20261202c`.
+The successful run and adapter roots were removed. The first failed run's
+owned temporary root remains partially present because its synthetic
+`Debuggee` directory is still locked by an unidentified process; it was not
+force-deleted, and no process was stopped.
+
+Reproduce with a fresh external artifact/temp root and the verified adapter:
+
+```powershell
+$root = Join-Path (Get-Location) '..\..\Temp\workbench-debug-win-<unique>'
+New-Item -ItemType Directory -Path (Join-Path $root 'temp') | Out-Null
+$env:TEMP = Join-Path $root 'temp'
+$env:TMP = $env:TEMP
+$env:AVLN_NETCOREDBG_PATH = 'C:\path\to\verified\netcoredbg.exe'
+.\tools\build\dotnet-isolated.ps1 run --project .\tools\WorkbenchDebugSmoke\WorkbenchDebugSmoke.csproj "-p:HostArtifactRoot=$root" --verbosity quiet
+```
+
+Remove only that run's root after the process has exited and its ownership
+has been checked. This is a programmatic desktop smoke, not physical keyboard,
+screen-reader, or general accessibility acceptance.
+
 ## Entry-stop lifecycle and fake-adapter regression
 
 For a launch with stop-at-entry, the first `stopped` event completes the
