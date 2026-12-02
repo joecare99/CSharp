@@ -200,6 +200,23 @@ The initial framework-filtered restore was insufficient for `Avln_CommonDialogs.
 
 The credential project conditionally targets .NET 8, 9 and 10. Microsoft ended support for .NET 8 and .NET 9 on November 10, 2026; retaining those target frameworks can be useful for compatibility testing, but it does not make deployment on those runtimes supported or serviced. The Linux backend's direct dependency, `Ace4896.DBus.Services.Secrets` 1.6.0, is MIT-licensed; the inspected restore resolves `Tmds.DBus.Protocol` 0.92.0, which includes the fix for GHSA-xrw6-gwf8-vvr9. No published advisory for the direct package was listed in the checked GitHub NuGet advisory query; this was not a complete transitive dependency audit.
 
+### Encrypted credential vault revalidates its opened snapshot
+
+`EncryptedFileCredentialProvider.GetStatusAsync` now checks that an unlocked
+vault still matches its loaded file snapshot. Deletion clears the in-memory
+derived key and reports unavailable; an external modification clears the key
+and reports locked. This avoids continuing to advertise the session as usable
+after out-of-process changes. The full Config.Secrets Windows net10 test
+project passed **17 tests**, with **4 opt-in platform/keyring tests skipped**.
+The TRX and test-environment caveats are documented in
+`tools\ReleaseAcceptance\secrets-vault-lifecycle-20261202`. The initial
+reparse-path failure came from using the `C:\Projekte` junction, which the
+provider is designed to reject; the successful no-build rerun used a physical
+`D:\Projekte` temp path. A separate physical-root rebuild encountered
+duplicate generated assembly attributes while unrelated literal `$root`
+directories were present; no such directories were modified. No warnings
+were suppressed; the initial successful build emitted no warnings.
+
 **Recommendation:** Decide whether to remove net8/net9 from the supported target matrix or retain them strictly for compatibility builds while requiring a supported runtime (currently .NET 10) for deployment. Keep dependency/advisory checks scoped and repeat them when updating the package.
 
 ## Low priority
@@ -798,6 +815,204 @@ warranted; the audit is recorded here and in the corresponding todo. Existing
 package/target warnings and a dotnet-format workspace-load warning remain
 recorded there.
 
+**RAD accessibility editor increment:** Added sample-backed
+`TextBox.AutomationProperties.Name` literal editing beside the existing
+`HelpText` editor. Values are limited to 256 characters without control
+characters; bindings, resources, qualified attributes and property elements
+remain read-only. The value is deliberately omitted from inert preview
+properties; source edits participate in undo/redo. Focused Windows net10 tests
+passed **5/5**, covering literal validation, escaping, source guards,
+capability reporting, and undo/redo. `dotnet format whitespace --verify-no-changes`
+passed for the six changed C# files, with workspace-load warnings. Existing
+NU1701 Microsoft.Build/Microsoft.IO.Redist and net8/net9
+DependencyInjection.Abstractions 11.0.0 target-support warnings remained
+visible; no warning suppression was added. The TRX and evidence details are in
+`tools\ReleaseAcceptance\rad-automation-name-20261202c`. This focused result
+does not close Linux, physical accessibility, or full-solution acceptance.
+
 These focused results do not close the broader release gates: net8/net9 test
 execution, Windows DAP, physical accessibility, and integrated RAD acceptance
 remain separate.
+
+### Debugger event subscriber isolation (2026-12-02)
+
+`NetCoreDbgDebugSessionService` now invokes each `SessionEventReceived`
+subscriber independently; a throwing callback is traced and cannot interrupt
+the DAP event reader or prevent later subscribers from running. The net10
+debugger-session class passed **9 tests with 2 optional integrations skipped**,
+including the regression with a throwing subscriber followed by a handler that
+signals receipt. The TRX is under
+`tools\ReleaseAcceptance\debugger-event-isolation-20261202c`. Existing
+dependency-compatibility warnings remain; no warnings were suppressed. Other
+debugger targets and live Workbench acceptance remain open.
+
+### Multi-file partial-commit rollback regression (2026-12-02)
+
+Added a deterministic interleaving test where the second target changes
+externally after the first file commits. The operation reports the conflict,
+rolls the first file back, preserves the external edit, and adds no undo/redo
+history. The focused net10 test passed **1/1**; its TRX is under
+`tools\ReleaseAcceptance\rad-safe-changes-20261202c`. This does not close the
+broader RAD integration and acceptance gates.
+
+### MTP selected-case cancellation regression (2026-12-02)
+
+Added a test for exact selected-UID forwarding, cancellation propagation,
+skipping graceful client exit, and guaranteed client shutdown. A retained
+no-build TRX reports **17/17 passed**, but the loaded assembly cannot be
+verified against the changed source snapshot. Fresh builds were blocked by
+duplicate generated assembly attributes from unowned literal `$root`
+directories; those were left untouched. Treat the TRX under
+`tools\ReleaseAcceptance\mtp-run-cancellation-20261202c` as reported but
+unverified source-build evidence. MTP full-project execution/debugging,
+external adapters and simultaneous-process debugging remain open.
+
+### RAD TextBlock AutomationProperties.LiveSetting (2026-12-02)
+
+The designer now offers `Off`, `Polite`, and `Assertive` for the
+sample-backed `TextBlock.AutomationProperties.LiveSetting` source property.
+Literal validation, ambiguous qualified/property-element source guards,
+inert-preview omission, and undo/redo tests were added. The archived TRX
+reports **2/2 passed**, but its first run used the malformed literal `$root`
+artifact path and is not clean-isolation evidence. A corrected isolated
+invocation and an independent parent retry both stopped before tests executed:
+the external `Avln_ImageEditor.Controls` project reports duplicate generated
+assembly attributes (`CS0579`) in shared build inputs. Existing NU1701 and
+net8/net9 target-support warnings remained visible; no warnings were
+suppressed. No Linux or physical accessibility acceptance was performed.
+
+The implementation agent reports removing 46 malformed literal `$root`
+artifact directories. That cleanup was not independently audited against the
+earlier workspace handoff identifying existing `$root` trees as unowned. No
+additional shared-root cleanup was performed. Full evidence and logs are under
+`tools\ReleaseAcceptance\rad-live-setting-20261202c`; this focused RAD change
+remains unverified by a successful fresh build and does not close the palette
+or release gates.
+
+### Windows net10 full-suite follow-up blocked (2026-12-02)
+
+The unfiltered solution run after the HelpText and C# multi-TFM changes did
+not complete. Windows 10.0.19045 x64 used SDK 11.0.100, pinned with a
+`global.json` in the working directory. `DOTNET_ROLL_FORWARD=LatestPatch`
+selected Microsoft.NETCore.App 10.0.15: the main testhost's loaded
+`coreclr.dll` and `hostpolicy.dll` were observed under that version. This
+roll-forward setting does not hard-pin a patch on a future machine. Some
+fixture subprocesses explicitly used SDK 10.0.403.
+
+The final attempt used a short, fresh physical workspace root, with TEMP and
+TMP under its `f` directory and empty `Directory.Build.props`,
+`Directory.Build.targets`, and `Directory.Packages.props` there to prevent
+fixture inheritance. Node reuse was disabled. From that root:
+
+```powershell
+& 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\tools\build\dotnet-isolated.ps1' test 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\AA98_AvlnCodeStudio.slnx' --framework net10.0 --disable-build-servers '-m:1' '-p:HostArtifactRoot=D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\ac3c28e65' --results-directory 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\ac3c28e65\r' --nologo '--logger:trx' --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none
+```
+
+Exit was **1** after the five-minute hang collector aborted the main testhost.
+The seven TRX files record **671 passed, 0 failed, 6 skipped**, but those are
+partial results, not full-suite totals: the main assembly stopped at 577
+passed and 2 skipped. The collector identifies
+`LanguageOperations_ApplyUnsavedReferenceSourcesInEachSelectedFramework` as
+running at termination; the preserved sequence marks it `Completed="False"`.
+This does not establish the underlying cause. It had passed individually in
+the earlier SDK 11 focused run. No assertion failure was reported in this
+attempt. There were 32 NU1701 warning lines and two net8/net9
+Microsoft.Extensions 11.0.0 framework-support notices, without warning
+suppression.
+
+The 597-file selected workspace C#/AXAML/project/build/JSON/config inventory
+had the same before/after manifest SHA-256
+`83CA78F3ED057C2752E5FFEE43D2949C0D3DEB34474EF2EAC050144128CD0065`.
+It excludes generated/output directories, documentation, resources and
+referenced sibling projects, and does not prove no transient changes.
+The seven TRX files, sequence, SDK pin and before/after inventories are
+preserved under
+`tools\ReleaseAcceptance\windows-net10-fullsuite-20261202c-evidence`; their
+SHA-256 hashes were checked after copying. During cleanup, a fixture directory
+was locked. Process inspection found ten orphaned SDK 10.0.403 MSBuild nodes
+created during this run (all shared the exited parent PID 11832); their
+command lines did not include the artifact root. After verifying their
+executable, parent, and creation time, those exact PIDs were stopped and the
+generated 4.3 GB root was removed. Transcript:
+`tools\ReleaseAcceptance\windows-net10-fullsuite-20261202c-short.log`.
+
+Two preliminary attempts are also preserved. An initial command failed before
+testing with MSB1031 because PowerShell split unquoted `-m:1`. A junction-path
+run encountered reparse-point fixture failures; a physical-path retry avoided
+those but four reported tests hit Windows path-length limits. Both were
+manually stopped with the main assembly incomplete. Their logs are
+`windows-net10-fullsuite-20261202c-5a3a6364.decoded.log`,
+`windows-net10-fullsuite-20261202c-retry.decoded.log`, and
+`windows-net10-fullsuite-20261202c-physical.log` under
+`tools\ReleaseAcceptance`. Their generated artifact roots were removed after
+checking that no associated test/build processes remained; the transcripts
+retain the command and failure details. These results do not establish
+Windows net10 full-suite or whole-repository release acceptance.
+
+### C# multi-TFM suite-hang follow-up (2026-12-02)
+
+A filtered `CSharpSyntaxDiagnosticServiceTests` run reproduced the five-minute
+timeout at
+`LanguageOperations_ApplyUnsavedReferenceSourcesInEachSelectedFramework`.
+Its partial TRX had 8 passed, 1 failed and 2 not-executed; the separate failure
+was `AnalyzeAxamlMvvmAsync_ResolvesViewModelFromBuiltCommunityToolkitProject`
+receiving NU1008 because this reproduction root lacked empty
+`Directory.Packages.props` shielding. The sequence marked the multi-TFM test
+incomplete. Ten SDK 10.0.403 MSBuild workers were left after the aborted
+testhost; they were verified against the run's parent PID and creation time,
+stopped by exact PID, and the owned root was removed.
+
+The test fixture runner now disables build servers, disables MSBuild node
+reuse, and uses `-m:1` for `restore`/`build` fixture commands. The immediately
+preceding explicit-framework test and the previously incomplete test passed
+2/2 in a fresh isolated net10 run with empty workspace props and package props.
+Warnings remained visible. The passing TRX and transcript are retained under
+`tools\ReleaseAcceptance\csharp-multitfm-fixed-20261202c`; the initial
+reproduction evidence is under
+`tools\ReleaseAcceptance\csharp-multitfm-hang-repro-20261202c`. The full
+solution was not rerun, so Windows full-suite acceptance remains open.
+
+A subsequent run of the complete `CSharpSyntaxDiagnosticServiceTests` class
+passed **22/22 executed tests**, with **4 skipped** and **0 failed** (26 total),
+using Windows net10 and SDK 11.0.100. All four skips are the existing
+case-sensitive-path tests on Windows. The TRX is retained as
+`tools\ReleaseAcceptance\csharp-multitfm-fixed-20261202c\CSharpSyntaxDiagnosticServiceTests-net10.trx`
+(SHA-256 `875473031861B3DB4942F1E13A18C6E49FA0DE0920A1667614F7500FDC5BE772`).
+The main test assembly ran with `--no-build --no-restore`; fixture commands
+still perform their own restore/build. Consequently this run does not establish
+that those fixture builds emitted no warnings: the helper only includes their
+captured output in an assertion on failure. No warnings were suppressed. A
+single SDK 11.0.100 `VBCSCompiler.exe` remained after the run with its parent
+already exited; after verifying its identity and the absence of reparse points,
+the exact process was stopped and the isolated artifact/temp root was removed.
+This class-level result narrows the regression but does not replace a complete
+Windows net10 solution run; full-suite acceptance remains open.
+
+### Windows net10 solution retry blocked by external duplicate attributes (2026-12-02)
+
+A fresh unfiltered Windows/net10 solution run used SDK 11.0.100 and an isolated
+`HostArtifactRoot` under `CSharp\Temp`. It exited with code 1 before completing
+the solution test graph: the external `Avln_ImageEditor.Controls` project
+reported nine `CS0579` duplicate generated assembly attributes. Six assemblies
+had already completed with **95 passed, 4 skipped and 0 test failures**; these
+partial results are not a solution-suite pass. The run logged 32 existing
+`NU1701` warnings and two other warning lines without suppression. The exact
+owned artifact root was removed after confirming no process referenced it;
+unowned literal `$root` directories were not touched. Transcript:
+`tools\ReleaseAcceptance\windows-net10-fullsuite-20261202c.log` (SHA-256
+`DB58BFE6A7BEC7D91F9A4387AE754C0397A9EA0E1B4CC0ABA661717EA568E974`).
+
+This independently reproduces the build blocker seen while verifying
+`TextBlock.AutomationProperties.LiveSetting`, but does not establish which
+shared input causes the duplicate attributes. Do not clean unowned roots to
+force a pass. Identify the external project's compile inputs and the ownership
+of any conflicting artifacts before a fresh focused or full-suite retry.
+Windows full-suite, Linux LiveSetting, physical accessibility and release
+acceptance remain open.
+
+A separate isolated build of `AA98_AvlnCodeStudio.Model.csproj` for net10
+passed with **0 warnings and 0 errors**. Its log is
+`tools\ReleaseAcceptance\rad-live-setting-20261202c\model-build-net10.log`
+(SHA-256 `5435ACC4A50E4407559C504976A14D8490E4E8756136875C8E2151528EDBE4DF`).
+This verifies the Model project compiles, but does not verify the test sources,
+the complete reference graph, or LiveSetting behavior in a test run.

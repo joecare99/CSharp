@@ -306,6 +306,37 @@ not a pass.
   isolated artifact root and did not suppress warnings; 32 NU1701 warning
   lines and existing framework-support notices remain. No before/after source
   inventory was captured, so an immutable source snapshot is not established.
+  A later full-solution rerun after the AXAML HelpText and C# multi-TFM
+  changes exited 1 when the five-minute hang collector aborted the main
+  testhost: **671 passed, 0 failed, 6 skipped** across seven partial TRX
+  files. The main assembly stopped at 577 passed and 2 skipped while
+  `LanguageOperations_ApplyUnsavedReferenceSourcesInEachSelectedFramework`
+  was marked incomplete. This is not a full-suite pass; the cause is
+  unconfirmed and the test had passed in isolation. The 597-file selected
+  inventory matched before/after, but is not a whole-repository or transient-
+  write guarantee. Warnings remain visible (32 NU1701 lines and two existing
+  framework-support notices). TRX, sequence, SDK pin and inventories are
+  retained under `windows-net10-fullsuite-20261202c-evidence`; the transcript
+  is `windows-net10-fullsuite-20261202c-short.log`. The cross-platform
+  release gate remains open; see `findings.md`.
+  The timeout was subsequently reproduced in a filtered C# diagnostics-class
+  run. Its target test was marked incomplete, with ten orphaned SDK
+  10.0.403 MSBuild workers found after abort. The fixture runner was hardened
+  to disable build servers and use single-node restore/build; the exact
+  preceding explicit-framework test plus the previously incomplete test then
+  passed 2/2 in a fresh isolated run. The first filtered run also had an
+  unrelated NU1008 from unshielded central package management. Evidence is
+  under `csharp-multitfm-hang-repro-20261202c` and
+  `csharp-multitfm-fixed-20261202c`. This targeted result does not replace a
+  full solution rerun; Windows acceptance remains open.
+  The complete `CSharpSyntaxDiagnosticServiceTests` class subsequently passed
+  22/22 executed tests, with 4 existing Windows case-sensitive-path skips
+  (26 total, 0 failed); its TRX is retained in
+  `csharp-multitfm-fixed-20261202c`. The test assembly used
+  `--no-build --no-restore`, so fixture-build warning output is not available
+  from this run. One orphaned SDK 11.0.100 VBCSCompiler was verified and stopped
+  after its parent exited; the isolated artifact root was then removed. This
+  remains targeted evidence only; the full Windows solution rerun is still open.
   The matching WSL Ubuntu 26.04/net10 run started all seven assemblies but
   ended without a final test summary; later WSL commands were blocked by
   `Wsl/CallMsi/Install/ERROR_INSTALL_ALREADY_RUNNING` (1618). It is not a
@@ -379,3 +410,17 @@ not a pass.
   and analyzer warnings from referenced builder projects. Track these
   separately; do not treat warning-free compilation as a substitute for the
   behavioral gates above.
+- A fresh unfiltered Windows/net10 retry with SDK 11.0.100 and an isolated
+  `HostArtifactRoot` stopped before completing the solution graph: the external
+  `Avln_ImageEditor.Controls` project emitted nine `CS0579` duplicate generated
+  assembly-attribute errors. Six assemblies had already completed with 95
+  passed, 4 skipped and 0 test failures; this is partial evidence, not a suite
+  pass. The run logged 32 NU1701 and two other warning lines without
+  suppression. Its exact owned artifact root was removed after a process check;
+  unowned literal `$root` directories were left untouched. Transcript:
+  `windows-net10-fullsuite-20261202c.log` (SHA-256
+  `DB58BFE6A7BEC7D91F9A4387AE754C0397A9EA0E1B4CC0ABA661717EA568E974`).
+  Full-suite and release acceptance remain open pending safe diagnosis of the
+  external build inputs. Separately,
+  the isolated net10 Model build passed with 0 warnings and 0 errors; this does
+  not verify the blocked test graph or RAD behavior.
