@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectFullPath)' == '$(LanguageServiceRootProjectPath)'">
+    <TargetFramework>$(LanguageServiceTargetFramework)</TargetFramework>
+  </PropertyGroup>
+</Project>
