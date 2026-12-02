@@ -397,8 +397,20 @@ not a pass.
   successfully on Windows. All three flows also have prior successful
   WSLg/Linux acceptance records.
 - The real project-debug flow has passed under WSLg/Linux with .NET 10 and
-  NetCoreDbg 3.2.0-1. The Windows DAP run remains unverified until a trusted
-  Windows adapter is available.
+  NetCoreDbg 3.2.0-1. A separate Windows/net10 component integration now also
+  passes real PID attach, breakpoint, stack inspection and detach while proving
+  the target survives; it used the checksum-verified official NetCoreDbg
+  3.2.0-1092 release. The full Workbench project-launch smoke remains a
+  separate gate and has now passed under Windows/net10 with the same
+  checksum-verified adapter. It verifies project inspection/build, entry stop,
+  source breakpoint, stack/local inspection, step-over, continue and stop.
+  The first run failed only during temporary-fixture cleanup after the debug
+  actions had passed; bounded transient-lock retries and explicit Avalonia
+  lifetime checks now allow the clean retry to exit 0. No AVA2003 or compiler
+  warnings appeared in the retry; existing NU1701 and net8/net9 support
+  warnings remain. Both transcripts and hashes are preserved in
+  `workbench-project-debug-win-20261202c\README.md`. The PID attach details
+  remain in `workbench-pid-live-smoke-20261202c\README.md`.
 - Workbench and standalone host smokes use programmatic UI interaction. Perform
   and record physical keyboard and screen-reader acceptance separately.
 - Launch profiles remain read-only and are not loaded or executed by these
@@ -420,7 +432,22 @@ not a pass.
   unowned literal `$root` directories were left untouched. Transcript:
   `windows-net10-fullsuite-20261202c.log` (SHA-256
   `DB58BFE6A7BEC7D91F9A4387AE754C0397A9EA0E1B4CC0ABA661717EA568E974`).
-  Full-suite and release acceptance remain open pending safe diagnosis of the
-  external build inputs. Separately,
+  At that point, full-suite and release acceptance remained open pending safe
+  diagnosis of the external build inputs. Separately,
   the isolated net10 Model build passed with 0 warnings and 0 errors; this does
   not verify the blocked test graph or RAD behavior.
+- Follow-up after tracing the generated inputs: `Avln_ImageEditor.Controls`
+  now excludes nested `obj.net` trees from default `Compile`,
+  `EmbeddedResource` and `None` items. Fresh isolated net10 validation passed
+  the component tests (120/120), both focused LiveSetting tests (2/2), and the
+  full solution run across seven test assemblies (**1,305 passed, 0 failed,
+  16 skipped**). The prior nine `CS0579` errors no longer reproduce. Warnings
+  remain visible: 32 `NU1701` lines and two existing net8/net9 framework-
+  support notices in the full run; none were suppressed. The focused run had
+  24 `NU1701` lines. No unowned literal `$root` trees were modified. Logs:
+  `windows-net10-fullsuite-after-objnet-20261202c.log` (SHA-256
+  `664A0A50E4754B3FB2017950936055E389238413A0075813C8CD126E3DF17636`) and the
+  two component/LiveSetting transcripts linked from
+  `rad-live-setting-20261202c\README.md`. This closes the Windows/net10 build
+  and focused-test blocker only; Linux, physical accessibility and broader
+  release acceptance remain open.

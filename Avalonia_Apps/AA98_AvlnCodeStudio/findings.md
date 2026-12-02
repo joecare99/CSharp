@@ -217,6 +217,21 @@ duplicate generated assembly attributes while unrelated literal `$root`
 directories were present; no such directories were modified. No warnings
 were suppressed; the initial successful build emitted no warnings.
 
+### Windows Credential Manager real round-trip smoke (2026-12-02)
+
+The existing opt-in `WindowsCredentialProvider` smoke passed **1/1** on
+Windows/net10 with no warnings. Inspection confirmed that the test generates a
+unique temporary credential ID and only writes, reads, and deletes that one
+entry; the successful `finally` deletion was verified. No other user
+credentials were enumerated or accessed, and captured logs contain no secret
+value. The isolated physical artifact root was removed after the run. TRX:
+`tools\ReleaseAcceptance\credential-manager-smoke-20261202c\CredentialManagerSmoke.trx`,
+SHA-256
+`097460C970E48BA3EA38A2473640E153D04CD311C572995CC02B19FF6F1693F1`.
+Full invocation and preflight evidence are in the adjacent README and logs.
+This validates only the Windows provider round-trip; broader Secrets
+accessibility and transitive advisory gates remain open.
+
 **Recommendation:** Decide whether to remove net8/net9 from the supported target matrix or retain them strictly for compatibility builds while requiring a supported runtime (currently .NET 10) for deployment. Keep dependency/advisory checks scoped and repeat them when updating the package.
 
 ## Low priority
@@ -846,6 +861,47 @@ signals receipt. The TRX is under
 dependency-compatibility warnings remain; no warnings were suppressed. Other
 debugger targets and live Workbench acceptance remain open.
 
+### Workbench PID attach lifecycle regressions (2026-12-02)
+
+Added focused view-model coverage for attach-start failure reporting and busy
+state release, plus stale-context cleanup failure retaining the late session as
+active and stoppable. Existing positive/invalid PID, success-status, and
+selection-change cleanup cases remain covered. The isolated Windows net10 run
+passed **9/9**; TRX:
+`tools\ReleaseAcceptance\workbench-pid-attach-20261202c\WorkbenchPidAttach-net10.trx`
+(SHA-256
+`98A2466CEB1F19D7E959AC77532F61B34F6A0DB500A32FF6EB0FCAB9D1C17608`).
+The failed first build attempt exposed unrelated in-progress MTP source syntax
+errors; a no-restore retry built and passed. Thirteen existing NU1701 warning
+instances remain visible and unsuppressed. No product debugger code or targets
+changed; this is not live DAP acceptance.
+
+### Live Windows PID attach acceptance (2026-12-02)
+
+The established `AttachSession_StopsAtBreakpointAndDetachesWithoutKillingTarget`
+integration test passed on Windows/net10 (**1 passed, 0 failed, 0 skipped**).
+The official Samsung/netcoredbg 3.2.0-1092 Windows x64 archive was staged in
+`CSharp\Temp` and SHA-256 verified against the published
+`3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a`. Its
+reported adapter version was `3.2.0-1 (9744e1f, Release)`. The path was
+provided through `AVLN_NETCOREDBG_PATH` only to the isolated test process; no
+global PATH/environment or debugger/security policy changed.
+
+The test built and owned its temporary debuggee, attached by PID, reached a
+breakpoint, read a stack frame, detached, asserted the target remained alive,
+then released it and verified exit code 0. No unrelated process was used or
+terminated. SDK 11.0.100; 26 visible `NU1701` lines and two existing
+net8/net9-support warning lines; no compiler-warning lines and no suppression.
+TRX SHA-256
+`35B46A3F695023766602D40F4BE53C76A3D06D5CC461FD1DF8AD28117F7F244B`;
+console log SHA-256
+`FE124EA95C75D23D7AFB2A9ADA8D18270A04DBD150189B3A9DBADA5D947973EE`.
+The isolated test/build root and adapter staging root were removed after
+inspection. The earlier missing-adapter attempt was skipped before child
+creation and is superseded. This component test does not complete the separate
+full Workbench project-launch smoke or physical accessibility gate. Details:
+`tools\ReleaseAcceptance\workbench-pid-live-smoke-20261202c\README.md`.
+
 ### Multi-file partial-commit rollback regression (2026-12-02)
 
 Added a deterministic interleaving test where the second target changes
@@ -854,6 +910,16 @@ rolls the first file back, preserves the external edit, and adds no undo/redo
 history. The focused net10 test passed **1/1**; its TRX is under
 `tools\ReleaseAcceptance\rad-safe-changes-20261202c`. This does not close the
 broader RAD integration and acceptance gates.
+
+`Prepare_RejectsFileTargetsThatContainOtherTargets` additionally verifies that
+preparation rejects a file/directory-ancestor conflict in either proposal
+order. A fresh isolated net10 run passed **2/2**, with no failures or skips and
+no `CS0579`. Transcript:
+`D:\Projekte\CSharp\Temp\rad-safe-changes-verify-20261202c.log`, SHA-256
+`B2C39158796A0AAE0DD9747A726759EA3996DBC7C14AC8BEB8154BCA538DA6F8`.
+Dependency-compatibility and net8/net9 support warnings remained visible and
+were not suppressed. This focused regression does not close broader RAD
+integration or acceptance.
 
 ### MTP selected-case cancellation regression (2026-12-02)
 
@@ -866,6 +932,45 @@ directories; those were left untouched. Treat the TRX under
 `tools\ReleaseAcceptance\mtp-run-cancellation-20261202c` as reported but
 unverified source-build evidence. MTP full-project execution/debugging,
 external adapters and simultaneous-process debugging remain open.
+
+### Opt-in MTP full-project test execution (2026-12-02)
+
+The Test Explorer now offers session-only opt-in for unfiltered MTP
+`RunTestsAsync()` execution; VSTest remains the default. Fresh MTP discovery
+establishes the action UID set, and every discovered action must receive a
+recognized final state before a summary is returned. Results preserve opaque
+IDs, per-case outcomes, available failure details, cancellation, and client
+shutdown. Empty discovery and incomplete results fail explicitly. A real
+two-test MSTest/MTP fixture verifies the unfiltered operation, alongside
+focused aggregation, cancellation, cleanup, Workbench routing, and DI tests.
+
+The isolated Windows net10 run passed **24/24**, including the real fixture.
+TRX: `tools\ReleaseAcceptance\mtp-full-project-run-20261202c\mtp-full-project-run.trx`,
+SHA-256
+`7ADFCC4621D0889E375B22DA50DA774EC7392816D39DA97AB90EF49B7AB3DAC5`.
+The final log has 26 NU1701 and two .NET 8/.NET 9 framework-support warning
+instances, no compiler warnings, and no suppressed warnings. A CS8600 warning
+from an earlier focused build was corrected before the final run. See the
+Testing component and acceptance README for the command and retained logs.
+MTP debugging, adapters outside the project, and simultaneous multi-process
+debugging remain unsupported; broader Test Explorer acceptance remains open.
+
+After targeted whitespace formatting checks across Testing, Workbench, and
+test projects, an independent parent verification rebuilt the isolated test
+assembly and reran the complete 24-test selection with `--no-build --no-restore`:
+**24/24 passed**. TRX:
+`D:\Projekte\CSharp\Temp\dotrush-mtp-full-project-run-parent-verify-20261202c\results-24\mtp-full-project-run-parent-verify.trx`,
+SHA-256
+`3A7034634E3D6721211C4A8C9BC265B9ADC04CF1CD92EDD35A4986F3DA785B5F`.
+
+The follow-up added `error` and `timed-out` aggregate outcome regressions,
+including failure-count, case-label, and fallback-diagnostic assertions. A
+fresh isolated run passed **26/26**, with the new cases included. TRX:
+`D:\Projekte\CSharp\Temp\dotrush-mtp-outcome-mapping-verify-20261202c\results\mtp-outcome-mapping.trx`,
+SHA-256
+`67E1F42421FAC02B83E66C844F04268B1BE22CBBE292E928B143A2D824C819E8`.
+The run retained 26 NU1701 and two net8/net9 support warnings, no compiler
+warnings, and no suppressions. Targeted whitespace verification passed.
 
 ### RAD TextBlock AutomationProperties.LiveSetting (2026-12-02)
 
@@ -1010,9 +1115,91 @@ of any conflicting artifacts before a fresh focused or full-suite retry.
 Windows full-suite, Linux LiveSetting, physical accessibility and release
 acceptance remain open.
 
+The proposed filtered test-project rerun is not an isolated workaround:
+`AxamlPreviewServiceTests` and `AxamlDesignerViewModelTests` contain the two
+LiveSetting cases, but both belong to the omnibus
+`AA98_AvlnCodeStudio.Tests` project. That project references
+`AA98_AvlnCodeStudio.UI`, which directly references the external
+`Avln_ImageEditor.Controls` project. A test filter does not remove that build
+dependency; `BuildProjectReferences=false` would rely on prebuilt outputs and
+would not verify a fresh graph. No such bypass was run or accepted as evidence.
+Re-run the focused tests only after the external compile-input blocker is
+resolved.
+
 A separate isolated build of `AA98_AvlnCodeStudio.Model.csproj` for net10
 passed with **0 warnings and 0 errors**. Its log is
 `tools\ReleaseAcceptance\rad-live-setting-20261202c\model-build-net10.log`
 (SHA-256 `5435ACC4A50E4407559C504976A14D8490E4E8756136875C8E2151528EDBE4DF`).
 This verifies the Model project compiles, but does not verify the test sources,
 the complete reference graph, or LiveSetting behavior in a test run.
+
+### Resolution of generated image-editor inputs and net10 verification (2026-12-02)
+
+The duplicate inputs came from two stale generated C# files under the external
+`Avln_ImageEditor.Controls\$root\obj.net` tree. Its project excluded `obj\**`
+but not the nested `obj.net` tree. The project now excludes `**\obj.net\**`
+from `Compile`, `EmbeddedResource`, and `None`; existing edits in the external
+project were preserved. MSBuild item evaluation changed from two matching
+`Compile` items to zero. Evaluation also found zero such items in the external
+Host and Controls.Tests projects. No unowned `$root` directory was deleted or
+modified.
+
+Fresh isolated net10 verification then passed:
+
+- `Avln_ImageEditor.Controls.Tests`: **120 passed, 0 failed, 0 skipped**.
+  Transcript: `tools\ReleaseAcceptance\rad-live-setting-20261202c\image-editor-controls-net10-test-after-objnet.log`
+  (SHA-256 `6F773183FD734CEF43D21B7C857BDE95A34209C027A71ED5629AE4B474C2A498`).
+- The normal isolated-wrapper build of the full
+  `AA98_AvlnCodeStudio.Tests` reference graph passed both focused
+  `TextBlockAutomationLiveSetting` tests: **2 passed, 0 failed, 0 skipped**;
+  no `CS0579` remained. The 24 visible warnings were all existing `NU1701`
+  warnings. Transcript:
+  `tools\ReleaseAcceptance\rad-live-setting-20261202c\live-setting-focused-net10-after-objnet.log`
+  (SHA-256 `9AB96D414C5814F01CA091096B8436B1743159E9B2A2E3A3E8F7A3CE82E19179`).
+- A fresh isolated Windows/net10 solution run completed all seven test
+  assemblies with **1,305 passed, 0 failed, 16 skipped** (1,321 total), also
+  with no `CS0579`. The 34 unsuppressed warning lines comprised 32 `NU1701`
+  warnings plus two existing .NET 8/.NET 9 framework-support notices for
+  `Microsoft.Extensions.DependencyInjection.Abstractions` 11.0.0. Transcript:
+  `tools\ReleaseAcceptance\windows-net10-fullsuite-after-objnet-20261202c.log`
+  (SHA-256 `664A0A50E4754B3FB2017950936055E389238413A0075813C8CD126E3DF17636`).
+
+Both owned temporary artifact roots were removed after confirming that no
+build/test process referenced them; the archived logs were preserved. These
+results close the Windows/net10 build and LiveSetting test blocker, but do not
+cover Linux, physical accessibility behavior, or the remaining release gates.
+
+### Windows Workbench project-debug smoke cleanup retry (2026-12-03)
+
+The first real Windows/net10 `WorkbenchDebugSmoke` run completed inspection,
+project build, entry stop, source breakpoint, stack/local inspection,
+step-over, continue and stop, then failed with an `IOException` while
+recursively deleting its temporary fixture (exit `-532462766`). Its build
+also emitted two AVA2003 warnings for unchecked Avalonia lifetime casts.
+`tools\WorkbenchDebugSmoke\Program.cs` now checks both desktop lifetimes with
+type patterns and retries transient fixture-cleanup `IOException`s at most
+20 times with 250 ms delays; persistent cleanup failures still propagate.
+
+The clean retry used SDK 11.0.100, a fresh external `HostArtifactRoot` and
+`TEMP`/`TMP`, and the official checksum-verified Samsung NetCoreDbg
+3.2.0-1092 Windows x64 adapter. The same full Workbench debug sequence passed,
+the fixture was removed, and the process exited 0. The retry transcript
+contains no AVA2003 or compiler-warning diagnostics; existing NU1701 and
+net8/net9 framework-support warnings remain unsuppressed. No unrelated process
+was stopped. The successful retry artifact root and adapter staging root were
+removed and verified absent. The first failed attempt's owned root remains
+partially present because its synthetic `Debuggee` directory is locked. No
+matching debuggee process or process command line referencing the root was
+found; Windows Restart Manager could not enumerate the lock owner (access
+denied). The root was not force-deleted.
+
+Transcripts and hashes are preserved in
+`tools\ReleaseAcceptance\workbench-project-debug-win-20261202c\README.md`:
+the failed attempt SHA-256 is
+`66C6D907500CF03250B0700D9A8061F93DCC551AD2BF2D776BB746E2F98EAA78`, and
+the passing retry SHA-256 is
+`B1527C65B5CD90E1D38D098A9DFACC4DC5876E4D910390F0029E0905AFCDC5E5`.
+The Windows Workbench project-launch smoke passes. Cleanup of the first
+attempt's locked fixture root remains blocked; this does not change the
+successful retry result. Physical accessibility, the platform matrix, and
+overall release gates remain separate.
