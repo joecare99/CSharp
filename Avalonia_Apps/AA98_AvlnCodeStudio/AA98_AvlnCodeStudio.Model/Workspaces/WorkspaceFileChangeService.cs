@@ -80,6 +80,7 @@ public sealed class WorkspaceFileChangeService
 
         List<WorkspaceFileChange> changes = [];
         HashSet<string> targets = new(s_pathComparer);
+        HashSet<string> targetParentPaths = new(s_pathComparer);
         foreach (WorkspaceFileChangeRequest request in requests)
         {
             ArgumentNullException.ThrowIfNull(request);
@@ -88,6 +89,25 @@ public sealed class WorkspaceFileChangeService
             if (!targets.Add(targetPath))
             {
                 throw new InvalidDataException($"The change proposal contains '{relativePath}' more than once.");
+            }
+
+            if (targetParentPaths.Contains(targetPath))
+            {
+                throw new InvalidDataException(
+                    $"The change proposal targets '{relativePath}' as a file and as a parent directory.");
+            }
+
+            string? parentPath = Path.GetDirectoryName(targetPath);
+            while (parentPath is not null && !s_pathComparer.Equals(parentPath, normalizedRoot))
+            {
+                if (targets.Contains(parentPath))
+                {
+                    throw new InvalidDataException(
+                        $"The change proposal targets '{relativePath}' as a file beneath another file target.");
+                }
+
+                targetParentPaths.Add(parentPath);
+                parentPath = Path.GetDirectoryName(parentPath);
             }
 
             EnsureNoReparsePoints(normalizedRoot, targetPath);

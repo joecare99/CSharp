@@ -202,6 +202,8 @@ UTF-16/UTF-32 when replacing existing files. Files without a BOM must be valid
 UTF-8; invalid Unicode is reported before review. Newly created files use
 UTF-8 without a BOM. Undo and redo retain the corresponding original and
 proposed bytes. This contract does not change ordinary editor save behavior.
+Preparation rejects proposals that target one path as both a file and a parent
+directory, so contradictory create/replace sets fail before review or staging.
 If undo/redo fails after changing files, rollback preserves a target that was
 externally removed or replaced in the meantime and reports incomplete recovery;
 the failed history action remains available for review.
