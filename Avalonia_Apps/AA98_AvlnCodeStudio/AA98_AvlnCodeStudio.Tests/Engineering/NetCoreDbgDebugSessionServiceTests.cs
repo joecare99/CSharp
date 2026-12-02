@@ -348,6 +348,64 @@ public sealed class NetCoreDbgDebugSessionServiceTests
     }
 
     [TestMethod]
+    public async Task SessionEventHandlerFailure_DoesNotBreakAdapterConnection()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AA98_NetCoreDbgEventHandler_{Guid.NewGuid():N}");
+        string outputDirectory = Path.Combine(root, "output");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string projectPath = Path.Combine(root, "FakeAdapter.csproj");
+            File.WriteAllText(projectPath,
+                $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <OutputType>Exe</OutputType>
+                    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <Nullable>enable</Nullable>
+                  </PropertyGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(root, "Program.cs"), FakeAdapterSource);
+            await BuildFakeAdapterAsync(projectPath, outputDirectory);
+
+            string adapterPath = Path.Combine(outputDirectory, OperatingSystem.IsWindows() ? "FakeAdapter.exe" : "FakeAdapter");
+            NetCoreDbgDebugSessionService service = new(adapterPath);
+            service.SessionEventReceived += (_, _) => throw new InvalidOperationException("Test event handler failure.");
+            TaskCompletionSource eventReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            service.SessionEventReceived += (_, _) => eventReceived.TrySetResult();
+            DebugSessionInfo? session = null;
+            try
+            {
+                session = await service.StartSessionAsync(new DebugLaunchRequest
+                {
+                    Target = typeof(NetCoreDbgDebugSessionService).Assembly.Location,
+                    WorkingDirectory = root,
+                    StopAtEntry = true,
+                });
+
+                await eventReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.AreEqual(DebugSessionState.Paused, session.State);
+                await service.SetBreakpointsAsync(session.SessionId, Path.Combine(root, "test.cs"), [1]);
+            }
+            finally
+            {
+                if (session is not null)
+                {
+                    await service.StopSessionAsync(session.SessionId);
+                }
+            }
+
+            Assert.IsTrue(File.Exists(Path.Combine(root, "adapter-disconnected")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task StartSession_RejectsAttachWithoutPositiveProcessId()
     {
         var service = new NetCoreDbgDebugSessionService("missing-debug-adapter");

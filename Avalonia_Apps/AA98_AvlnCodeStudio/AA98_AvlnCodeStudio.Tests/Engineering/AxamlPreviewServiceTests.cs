@@ -1884,6 +1884,151 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void TextBoxAutomationName_IsLiteralEditableAndAmbiguousSourcesStayInert()
+    {
+        AxamlPreviewService service = new();
+        const string literalMarkup =
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Session API key' />";
+        AxamlPreviewNode literal = service.Parse(literalMarkup);
+        AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(
+            literal,
+            "AutomationProperties.Name");
+
+        Assert.IsFalse(descriptor.IsReadOnly);
+        Assert.AreEqual(AxamlPropertyEditorKind.Text, descriptor.EditorKind);
+        Assert.AreEqual("Session API key", descriptor.Value);
+        Assert.IsNull(descriptor.ValidationError);
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBox",
+            "AutomationProperties.Name",
+            new string('x', 257)));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBox",
+            "AutomationProperties.Name",
+            "Session\nkey"));
+        AxamlPreviewNode button = service.Parse("<Button xmlns='https://github.com/avaloniaui' />");
+        Assert.IsFalse(service.CanEditProperty(button, "AutomationProperties.Name"));
+        Assert.IsFalse(literal.RenderProperties.ContainsKey("AutomationProperties.Name"));
+        string updated = service.UpdateAttribute(
+            literalMarkup,
+            literal,
+            "AutomationProperties.Name",
+            "API & vault credential");
+        StringAssert.Contains(updated, "AutomationProperties.Name='API &amp; vault credential'");
+        Assert.AreEqual(
+            "API & vault credential",
+            AxamlPropertyValueValidator.Describe(
+                service.Parse(updated),
+                "AutomationProperties.Name").Value);
+
+        const string boundMarkup =
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='{Binding Name}' />";
+        AxamlPreviewNode bound = service.Parse(boundMarkup);
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(bound, "AutomationProperties.Name").IsReadOnly);
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            service.UpdateAttribute(
+                "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Literal' />",
+                service.Parse("<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Literal' />"),
+                "AutomationProperties.Name",
+                "{Binding Name}"));
+
+        AxamlPreviewNode qualified = service.Parse(
+            "<TextBox xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.Name='Literal' av:AutomationProperties.Name='Qualified' />");
+        AxamlPropertyDescriptor qualifiedDescriptor = AxamlPropertyValueValidator.Describe(
+            qualified,
+            "AutomationProperties.Name");
+        Assert.IsTrue(qualifiedDescriptor.IsReadOnly);
+        StringAssert.Contains(qualifiedDescriptor.ReadOnlyReason!, "ambiguous");
+        Assert.IsFalse(qualified.RenderProperties.ContainsKey("AutomationProperties.Name"));
+
+        AxamlPreviewNode propertyElement = service.Parse(
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Literal'><TextBox.AutomationProperties.Name>Property element</TextBox.AutomationProperties.Name></TextBox>");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+            propertyElement,
+            "AutomationProperties.Name").IsReadOnly);
+        Assert.IsFalse(propertyElement.RenderProperties.ContainsKey("AutomationProperties.Name"));
+    }
+
+    [TestMethod]
+    public void TextBlockAutomationLiveSetting_IsLiteralEnumEditableAndAmbiguousSourcesStayInert()
+    {
+        AxamlPreviewService service = new();
+        const string literalMarkup =
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.LiveSetting='Polite' />";
+        AxamlPreviewNode literal = service.Parse(literalMarkup);
+        AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(
+            literal,
+            "AutomationProperties.LiveSetting");
+
+        Assert.IsFalse(descriptor.IsReadOnly);
+        Assert.AreEqual(AxamlPropertyEditorKind.Enum, descriptor.EditorKind);
+        Assert.AreEqual("Polite", descriptor.Value);
+        Assert.IsNull(descriptor.ValidationError);
+        CollectionAssert.AreEqual(new[] { "Off", "Polite", "Assertive" }, descriptor.Options.ToArray());
+        Assert.IsTrue(service.CanEditProperty(literal, "AutomationProperties.LiveSetting"));
+        Assert.IsFalse(literal.RenderProperties.ContainsKey("AutomationProperties.LiveSetting"));
+        foreach (string value in new[] { "Off", "Polite", "Assertive" })
+        {
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(
+                "TextBlock",
+                "AutomationProperties.LiveSetting",
+                value));
+        }
+
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBlock",
+            "AutomationProperties.LiveSetting",
+            "Loud"));
+        Assert.IsFalse(service.CanEditProperty(
+            service.Parse("<TextBox xmlns='https://github.com/avaloniaui' />"),
+            "AutomationProperties.LiveSetting"));
+        string updated = service.UpdateAttribute(
+            literalMarkup,
+            literal,
+            "AutomationProperties.LiveSetting",
+            "Assertive");
+        StringAssert.Contains(updated, "AutomationProperties.LiveSetting='Assertive'");
+        Assert.AreEqual(
+            "Assertive",
+            AxamlPropertyValueValidator.Describe(
+                service.Parse(updated),
+                "AutomationProperties.LiveSetting").Value);
+
+        foreach (string expression in new[] { "{Binding Setting}", "{StaticResource Setting}" })
+        {
+            AxamlPreviewNode bound = service.Parse(
+                $"<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.LiveSetting='{expression}' />");
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+                bound,
+                "AutomationProperties.LiveSetting").IsReadOnly,
+                expression);
+            Assert.IsFalse(bound.RenderProperties.ContainsKey("AutomationProperties.LiveSetting"));
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                service.UpdateAttribute(
+                    literalMarkup,
+                    literal,
+                    "AutomationProperties.LiveSetting",
+                    expression));
+        }
+
+        AxamlPreviewNode qualified = service.Parse(
+            "<TextBlock xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.LiveSetting='Polite' av:AutomationProperties.LiveSetting='Assertive' />");
+        AxamlPropertyDescriptor qualifiedDescriptor = AxamlPropertyValueValidator.Describe(
+            qualified,
+            "AutomationProperties.LiveSetting");
+        Assert.IsTrue(qualifiedDescriptor.IsReadOnly);
+        StringAssert.Contains(qualifiedDescriptor.ReadOnlyReason!, "ambiguous");
+        Assert.IsFalse(qualified.RenderProperties.ContainsKey("AutomationProperties.LiveSetting"));
+
+        AxamlPreviewNode propertyElement = service.Parse(
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.LiveSetting='Polite'><TextBlock.AutomationProperties.LiveSetting>Assertive</TextBlock.AutomationProperties.LiveSetting></TextBlock>");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+            propertyElement,
+            "AutomationProperties.LiveSetting").IsReadOnly);
+        Assert.IsFalse(propertyElement.RenderProperties.ContainsKey("AutomationProperties.LiveSetting"));
+    }
+
+    [TestMethod]
     public void Parse_RejectsExcessiveControlNesting()
     {
         string axaml = "<StackPanel>";

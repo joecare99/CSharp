@@ -112,6 +112,41 @@ public sealed class WorkspaceFileChangeServiceTests
     }
 
     [TestMethod]
+    public void Apply_RollsBackEarlierFilesWhenLaterFileChangesAfterPartialCommit()
+    {
+        WithTemporaryDirectory(root =>
+        {
+            string firstPath = Path.Combine(root, "First.cs");
+            string secondPath = Path.Combine(root, "Second.cs");
+            File.WriteAllText(firstPath, "first");
+            File.WriteAllText(secondPath, "second");
+            CommitInterleavingProvider provider = new();
+            WorkspaceFileChangeService service = new(provider);
+            WorkspaceFileChangeProposal proposal = service.Prepare(
+                root,
+                [
+                    WorkspaceFileChangeRequest.ReplaceExisting("First.cs", "first", "renamed first"),
+                    WorkspaceFileChangeRequest.ReplaceExisting("Second.cs", "second", "renamed second"),
+                ]);
+            provider.OnSecondCommitCheck = () =>
+            {
+                Assert.AreEqual("renamed first", File.ReadAllText(firstPath));
+                File.WriteAllText(secondPath, "external edit");
+            };
+            provider.BeginApply();
+
+            WorkspaceFileChangeConflictException exception = Assert.ThrowsExactly<WorkspaceFileChangeConflictException>(
+                () => service.Apply(proposal, confirmed: true));
+
+            Assert.AreEqual("Second.cs", exception.RelativePath);
+            Assert.AreEqual("first", File.ReadAllText(firstPath));
+            Assert.AreEqual("external edit", File.ReadAllText(secondPath));
+            Assert.IsFalse(service.CanUndo);
+            Assert.IsFalse(service.CanRedo);
+        });
+    }
+
+    [TestMethod]
     public void ApplyUndoRedo_PreservesDirtyOpenDocumentAndSavedSnapshots()
     {
         WithTemporaryDirectory(root =>
@@ -1443,14 +1478,22 @@ public sealed class WorkspaceFileChangeServiceTests
         private bool _applying;
 
         public Action? OnFirstCommitCheck { get; set; }
+        public Action? OnSecondCommitCheck { get; set; }
 
         public void BeginApply() => _applying = true;
 
         public bool IsDocumentOpen(string fullPath)
         {
-            if (_applying && ++_applyChecks == 5)
+            if (!_applying) return false;
+
+            _applyChecks++;
+            if (_applyChecks == 5)
             {
                 OnFirstCommitCheck?.Invoke();
+            }
+            else if (_applyChecks == 6)
+            {
+                OnSecondCommitCheck?.Invoke();
             }
 
             return false;

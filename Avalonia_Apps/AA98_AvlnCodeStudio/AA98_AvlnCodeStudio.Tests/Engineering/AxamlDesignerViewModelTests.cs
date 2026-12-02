@@ -2266,6 +2266,48 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public async Task TextBoxAutomationName_IsEditableAndUndoable()
+    {
+        AxamlDesignerViewModel viewModel = new();
+        viewModel.LoadMarkup(
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Session API key' />");
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+
+        var name = viewModel.PropertyProvider.Properties.Single(
+            static property => property.Name == "AutomationProperties.Name");
+        Assert.IsTrue(name.TrySetValue("Credential key"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        Assert.AreEqual("Credential key", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+        Assert.IsFalse(viewModel.PreviewRoot.RenderProperties.ContainsKey("AutomationProperties.Name"));
+
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual("Session API key", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual("Credential key", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+    }
+
+    [TestMethod]
+    public async Task TextBlockAutomationLiveSetting_IsEditableAndUndoable()
+    {
+        AxamlDesignerViewModel viewModel = new();
+        viewModel.LoadMarkup(
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.LiveSetting='Polite' />");
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+
+        var liveSetting = viewModel.PropertyProvider.Properties.Single(
+            static property => property.Name == "AutomationProperties.LiveSetting");
+        Assert.IsTrue(liveSetting.TrySetValue("Assertive"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        Assert.AreEqual("Assertive", viewModel.PreviewRoot!.Properties["AutomationProperties.LiveSetting"]);
+        Assert.IsFalse(viewModel.PreviewRoot.RenderProperties.ContainsKey("AutomationProperties.LiveSetting"));
+
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual("Polite", viewModel.PreviewRoot!.Properties["AutomationProperties.LiveSetting"]);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual("Assertive", viewModel.PreviewRoot!.Properties["AutomationProperties.LiveSetting"]);
+    }
+
+    [TestMethod]
     public async Task GridSpacing_IsEditableAndUndoable()
     {
         AxamlDesignerViewModel viewModel = new();
@@ -4015,7 +4057,7 @@ public sealed class AxamlDesignerViewModelTests
             "<Window xmlns='https://github.com/avaloniaui' xmlns:custom='using:Sample'><TextBox /><custom:SpecialEditor /></Window>");
 
         viewModel.SelectedNode = viewModel.PreviewRoot!.Children[0];
-        StringAssert.Contains(viewModel.SelectedCapabilityText, "Editable: AcceptsReturn, AcceptsTab, AutomationProperties.HelpText, Background, BorderBrush, BorderThickness, ClipToBounds, CornerRadius, FlowDirection, FontFamily, FontSize, FontStretch, FontStyle, FontWeight, Foreground, Height, HorizontalAlignment, HorizontalContentAlignment, IsReadOnly, IsVisible, LineHeight, Margin, MaxHeight, MaxLength, MaxLines, MaxWidth, MinHeight, MinLines, MinWidth, Opacity, Padding, PasswordChar, PlaceholderForeground, PlaceholderText, Text, TextAlignment, TextWrapping, UseFloatingPlaceholder, UseLayoutRounding, VerticalAlignment, VerticalContentAlignment, Width, IsEnabled");
+        StringAssert.Contains(viewModel.SelectedCapabilityText, "Editable: AcceptsReturn, AcceptsTab, AutomationProperties.HelpText, AutomationProperties.Name, Background, BorderBrush, BorderThickness, ClipToBounds, CornerRadius, FlowDirection, FontFamily, FontSize, FontStretch, FontStyle, FontWeight, Foreground, Height, HorizontalAlignment, HorizontalContentAlignment, IsReadOnly, IsVisible, LineHeight, Margin, MaxHeight, MaxLength, MaxLines, MaxWidth, MinHeight, MinLines, MinWidth, Opacity, Padding, PasswordChar, PlaceholderForeground, PlaceholderText, Text, TextAlignment, TextWrapping, UseFloatingPlaceholder, UseLayoutRounding, VerticalAlignment, VerticalContentAlignment, Width, IsEnabled");
         StringAssert.Contains(viewModel.SelectedCapabilityText, "Binding analysis: Text");
         StringAssert.Contains(viewModel.SelectedCapabilityText, "MVVM generation: supported for named controls");
 

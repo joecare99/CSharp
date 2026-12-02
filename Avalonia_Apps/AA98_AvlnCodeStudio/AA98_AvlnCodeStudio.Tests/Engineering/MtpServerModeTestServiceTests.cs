@@ -222,6 +222,26 @@ public sealed class MtpServerModeTestServiceTests
     }
 
     [TestMethod]
+    public async Task RunCaseAsync_ObservesCancellationAndShutsDownClient()
+    {
+        FakeMtpServerClient client = new()
+        {
+            BlockRun = true,
+        };
+        client.DiscoveryUpdates.Add(ActionNode("case-1", "Selected", "discovered"));
+        using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
+            () => CreateService(client).RunCaseAsync(
+                AssemblyPath, ProjectDirectory, MtpCase("case-1"), cancellation.Token));
+
+        CollectionAssert.AreEqual(new[] { "case-1" }, client.ExecutedUids!.ToArray());
+        Assert.IsTrue(client.ReceivedCancelableRun);
+        Assert.IsFalse(client.Exited);
+        Assert.IsTrue(client.Shutdown);
+    }
+
+    [TestMethod]
     public async Task RunCaseAsync_RejectsWrongProviderAndApplicationBeforeLaunching()
     {
         FakeMtpServerClient client = new();
@@ -485,6 +505,8 @@ public sealed class MtpServerModeTestServiceTests
 
         public bool BlockDiscovery { get; set; }
 
+        public bool BlockRun { get; set; }
+
         public bool Initialized { get; private set; }
 
         public bool Exited { get; private set; }
@@ -492,6 +514,8 @@ public sealed class MtpServerModeTestServiceTests
         public bool Shutdown { get; private set; }
 
         public bool ReceivedCancelableDiscovery { get; private set; }
+
+        public bool ReceivedCancelableRun { get; private set; }
 
         public bool DiscoveryRequested { get; private set; }
 
@@ -530,12 +554,18 @@ public sealed class MtpServerModeTestServiceTests
         public Task<MtpRunResult> RunTestsAsync(CancellationToken cancellationToken = default)
             => throw new NotSupportedException("The service must select a case identity.");
 
-        public Task<MtpRunResult> RunTestsAsync(
+        public async Task<MtpRunResult> RunTestsAsync(
             IReadOnlyCollection<string> testNodeUids,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ExecutedUids = testNodeUids.ToArray();
+            if (BlockRun)
+            {
+                ReceivedCancelableRun = cancellationToken.CanBeCanceled;
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+
             if (RunException is not null)
             {
                 throw RunException;
@@ -543,7 +573,7 @@ public sealed class MtpServerModeTestServiceTests
 
             RaiseUpdates(RunUpdates);
             RaiseLogs();
-            return Task.FromResult(new MtpRunResult(Array.Empty<MtpAttachment>()));
+            return new MtpRunResult(Array.Empty<MtpAttachment>());
         }
 
         public Task<MtpRunResult> RunTestsWithFilterAsync(string graphFilter, CancellationToken cancellationToken = default)

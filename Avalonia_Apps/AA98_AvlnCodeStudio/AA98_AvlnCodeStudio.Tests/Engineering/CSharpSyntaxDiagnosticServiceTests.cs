@@ -1026,6 +1026,14 @@ public sealed class CSharpSyntaxDiagnosticServiceTests
             UseShellExecute = false,
         };
         start.ArgumentList.Add(command);
+        start.ArgumentList.Add("--disable-build-servers");
+        start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        if (command != "run")
+        {
+            start.ArgumentList.Add("-m:1");
+        }
+
         if (command == "run")
         {
             start.ArgumentList.Add("--project");
