@@ -216,7 +216,9 @@ Files changed by a failed apply, undo or redo are also checked after rollback
 against their pre-action existence and exact bytes, including BOM. A changed,
 removed or recreated target is reported as incomplete recovery without another
 write or deletion. A byte-identical replacement cannot be distinguished from
-the restored file by this check.
+the restored file by this check. In a multi-file apply, if a later target changes
+after an earlier replacement has committed, the earlier file is rolled back and
+the external change is preserved.
 Rollback remains best effort: checks and file/editor operations are not atomic,
 and changes after a check can still race. The provider compares snapshots and
 uniqueness, not document identity, so a replacement editor with an identical

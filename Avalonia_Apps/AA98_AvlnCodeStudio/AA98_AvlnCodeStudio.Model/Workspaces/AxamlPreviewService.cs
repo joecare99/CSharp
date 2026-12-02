@@ -107,6 +107,8 @@ public sealed class AxamlPreviewService
             && !(propertyName == "Background" && node.HasUnsafeGridBackgroundSource)
             && !(propertyName == "IsHitTestVisible" && node.HasUnsafeIsHitTestVisibleSource)
             && !(propertyName == "AutomationProperties.HelpText" && node.HasUnsafeAutomationHelpTextSource)
+            && !(propertyName == "AutomationProperties.Name" && node.HasUnsafeAutomationNameSource)
+            && !(propertyName == "AutomationProperties.LiveSetting" && node.HasUnsafeAutomationLiveSettingSource)
             && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
@@ -162,7 +164,7 @@ public sealed class AxamlPreviewService
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
         ArgumentNullException.ThrowIfNull(value);
 
-        if (propertyName == "AutomationProperties.HelpText"
+        if (propertyName is "AutomationProperties.HelpText" or "AutomationProperties.Name" or "AutomationProperties.LiveSetting"
             && AxamlPropertyValueValidator.Validate(node.TypeName, propertyName, value) is { } validationError)
         {
             throw new InvalidOperationException($"The '{propertyName}' value is invalid: {validationError}");
@@ -1911,6 +1913,7 @@ public sealed class AxamlPreviewService
             HasUnsafeGridBackgroundSource = node.HasUnsafeGridBackgroundSource,
             HasUnsafeIsHitTestVisibleSource = node.HasUnsafeIsHitTestVisibleSource,
             HasUnsafeAutomationHelpTextSource = node.HasUnsafeAutomationHelpTextSource,
+            HasUnsafeAutomationLiveSettingSource = node.HasUnsafeAutomationLiveSettingSource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
             CanAppendChildren = false,
@@ -2377,6 +2380,24 @@ public sealed class AxamlPreviewService
                     child.Name.LocalName == "AutomationProperties.HelpText"
                     || child.Name.LocalName.EndsWith(".AutomationProperties.HelpText", StringComparison.Ordinal)));
         previewProperties.Remove("AutomationProperties.HelpText");
+        bool unsafeAutomationNameSource = typeName == "TextBox"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.Name"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.Name", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "AutomationProperties.Name"))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.Name"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.Name", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.Name");
+        bool unsafeAutomationLiveSettingSource = typeName == "TextBlock"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.LiveSetting"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.LiveSetting", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "AutomationProperties.LiveSetting"))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.LiveSetting"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.LiveSetting", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.LiveSetting");
         bool unsafeTextWrapping = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextWrapping" || attribute.Name.LocalName.EndsWith(".TextWrapping", StringComparison.Ordinal))
@@ -2534,6 +2555,8 @@ public sealed class AxamlPreviewService
             HasUnsafeGridBackgroundSource = unsafeGridBackgroundSource,
             HasUnsafeIsHitTestVisibleSource = unsafeIsHitTestVisibleSource,
             HasUnsafeAutomationHelpTextSource = unsafeAutomationHelpTextSource,
+            HasUnsafeAutomationNameSource = unsafeAutomationNameSource,
+            HasUnsafeAutomationLiveSettingSource = unsafeAutomationLiveSettingSource,
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
             CanAppendChildren = canAppendChildren,

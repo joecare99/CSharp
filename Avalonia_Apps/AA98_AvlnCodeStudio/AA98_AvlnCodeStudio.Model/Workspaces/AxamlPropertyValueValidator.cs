@@ -49,6 +49,7 @@ public static class AxamlPropertyValueValidator
     private static readonly string[] s_textDecorations = ["None", "Underline", "Strikethrough", "Overline", "Baseline"];
     private static readonly string[] s_textTrimmings = ["None", "CharacterEllipsis", "WordEllipsis"];
     private static readonly string[] s_textWrappings = ["NoWrap", "Wrap", "WrapWithOverflow"];
+    private static readonly string[] s_automationLiveSettings = ["Off", "Polite", "Assertive"];
     private static readonly string[] s_numberStyles = ["Any", "Currency", "Float", "Integer", "None", "Number"];
     private static readonly string[] s_wrapPanelItemsAlignments = ["Start", "Center", "End"];
     private static readonly string[] s_scrollBarVisibilities = ["Auto", "Disabled", "Hidden", "Visible"];
@@ -119,6 +120,7 @@ public static class AxamlPropertyValueValidator
                 "TickPlacement" when node.TypeName == "Slider" => "None",
                 "HorizontalAlignment" or "VerticalAlignment" => "Stretch",
                 "TextAlignment" when node.TypeName is "TextBlock" or "TextBox" => "Left",
+                "AutomationProperties.LiveSetting" when node.TypeName == "TextBlock" => "Off",
                 "TextAlignment" when node.TypeName == "NumericUpDown" => "Start",
                 "TextTrimming" when node.TypeName == "TextBlock" => "None",
                 "TextDecorations" when node.TypeName == "TextBlock" => "None",
@@ -332,11 +334,12 @@ public static class AxamlPropertyValueValidator
                 : "Enter an image source reference of at most 256 characters without control characters.";
         }
 
-        if (controlType == "TextBox" && propertyName == "AutomationProperties.HelpText")
+        if (controlType == "TextBox"
+            && propertyName is "AutomationProperties.HelpText" or "AutomationProperties.Name")
         {
             return value.Length <= 256 && !value.Any(char.IsControl)
                 ? null
-                : "Enter help text of at most 256 characters without control characters.";
+                : "Enter accessibility text of at most 256 characters without control characters.";
         }
 
         if (propertyName is "Text" or "Content" or "Header" or "Icon" or "PlaceholderText" or "OffContent" or "OnContent" or "GroupName" or "CommandParameter")
@@ -542,7 +545,8 @@ public static class AxamlPropertyValueValidator
         if (propertyName is "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontStretch" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType"
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
             or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "DockPanel.Dock"
-            or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode")
+            or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode"
+            or "AutomationProperties.LiveSetting")
         {
             string[] options = GetEditor(controlType, propertyName).Options;
             return options.Contains(value, StringComparer.OrdinalIgnoreCase)
@@ -702,7 +706,8 @@ public static class AxamlPropertyValueValidator
 
         if (propertyName is "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontStretch" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType" or "DockPanel.Dock"
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
-            or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode")
+            or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode"
+            or "AutomationProperties.LiveSetting")
         {
             string[] options = propertyName switch
             {
@@ -733,6 +738,7 @@ public static class AxamlPropertyValueValidator
                 "TextDecorations" => s_textDecorations,
                 "TextTrimming" => s_textTrimmings,
                 "TextWrapping" => s_textWrappings,
+                "AutomationProperties.LiveSetting" => s_automationLiveSettings,
                 "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility" => s_scrollBarVisibilities,
                 _ => [],
             };
@@ -795,6 +801,16 @@ public static class AxamlPropertyValueValidator
         if (propertyName == "AutomationProperties.HelpText" && node.HasUnsafeAutomationHelpTextSource)
         {
             return "Qualified or property-element AutomationProperties.HelpText is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.Name" && node.HasUnsafeAutomationNameSource)
+        {
+            return "Qualified or property-element AutomationProperties.Name is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.LiveSetting" && node.HasUnsafeAutomationLiveSettingSource)
+        {
+            return "Qualified or property-element AutomationProperties.LiveSetting is ambiguous and read-only.";
         }
 
         if (propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)
