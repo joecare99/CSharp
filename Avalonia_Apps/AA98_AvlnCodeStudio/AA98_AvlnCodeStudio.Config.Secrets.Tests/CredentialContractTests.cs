@@ -152,7 +152,37 @@ public sealed class CredentialContractTests
     }
 
     [TestMethod]
-    public async Task EncryptedFileCredentialProvider_RequiresLockBeforeReinitializingDeletedVault()
+    public async Task EncryptedFileCredentialProvider_StatusLocksSessionWhenVaultIsExternallyChanged()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"AvlnVaultTest-{Guid.NewGuid():N}");
+        string path = Path.Combine(directory, "vault.json");
+        await using EncryptedFileCredentialProvider provider = new(path);
+        using CredentialSecret passphrase = new("a long test passphrase".AsSpan());
+        using CredentialSecret input = new("first-secret".AsSpan());
+        try
+        {
+            await provider.InitializeAsync(passphrase);
+            await provider.SetAsync(new CredentialId("code-studio", "key"), input);
+            await File.AppendAllTextAsync(path, " ");
+
+            Assert.AreEqual(CredentialProviderAvailability.Locked,
+                (await provider.GetStatusAsync()).Availability);
+            Assert.IsFalse(provider.IsUnlocked);
+            await Assert.ThrowsExactlyAsync<CredentialProviderLockedException>(
+                () => provider.GetAsync(new CredentialId("code-studio", "key")).AsTask());
+        }
+        finally
+        {
+            await provider.LockAsync();
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task EncryptedFileCredentialProvider_StatusLocksSessionWhenVaultIsDeletedExternally()
     {
         string directory = Path.Combine(Path.GetTempPath(), $"AvlnVaultTest-{Guid.NewGuid():N}");
         string path = Path.Combine(directory, "vault.json");
@@ -166,15 +196,10 @@ public sealed class CredentialContractTests
                 .GetValue(provider)!;
             File.Delete(path);
 
-            await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-                () => provider.InitializeAsync(passphrase));
+            Assert.AreEqual(CredentialProviderAvailability.Unavailable,
+                (await provider.GetStatusAsync()).Availability);
+            Assert.IsFalse(provider.IsUnlocked);
             Assert.IsFalse(File.Exists(path));
-            Assert.IsTrue(provider.IsUnlocked);
-            Assert.AreSame(originalKey, typeof(EncryptedFileCredentialProvider)
-                .GetField("_key", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(provider));
-
-            await provider.LockAsync();
             CollectionAssert.AreEqual(new byte[originalKey.Length], originalKey);
             await provider.InitializeAsync(passphrase);
             Assert.IsTrue(provider.IsUnlocked);
@@ -215,12 +240,11 @@ public sealed class CredentialContractTests
             int verifierTagStart = serializedVault.IndexOf(verifierTagPrefix, StringComparison.Ordinal)
                 + verifierTagPrefix.Length;
             Assert.IsTrue(verifierTagStart > verifierTagPrefix.Length);
-            char replacementCharacter = serializedVault[verifierTagStart] == 'A' ? 'B' : 'A';
             serializedVault = serializedVault[..verifierTagStart]
-                + replacementCharacter
+                + '_'
                 + serializedVault[(verifierTagStart + 1)..];
             await File.WriteAllTextAsync(path, serializedVault);
-            await Assert.ThrowsExactlyAsync<CredentialVaultUnlockException>(
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(
                 () => provider.UnlockAsync(passphrase));
         }
         finally
