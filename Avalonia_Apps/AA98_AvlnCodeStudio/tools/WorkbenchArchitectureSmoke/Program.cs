@@ -369,8 +369,11 @@ internal static partial class Program
 
     private static async Task RunAsync(string fixture, bool resourcesOnly, bool quickInfoOnly, bool testMethodOnly, bool compactOnly, bool themeOnly, bool pointerOnly, bool resourceExplorerOnly, bool resourceExplorerSemanticOnly, bool standaloneBindingOnly, bool lineCommentsOnly)
     {
-        IClassicDesktopStyleApplicationLifetime desktop =
-            (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            throw new InvalidOperationException("The architecture smoke requires a classic desktop lifetime.");
+        }
+
         int exitCode = 0;
         try
         {
@@ -1401,7 +1404,9 @@ internal static partial class Program
         int hoverOffset = edited.LastIndexOf("Count", StringComparison.Ordinal);
         AvaloniaEdit.Rendering.TextView textView = textEditor.TextArea.TextView;
         await WaitUntilAsync(() => textView.VisualLinesValid && textView.Bounds.Width > 0, "C# editor text layout");
-        Window window = ((IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!).MainWindow!;
+        Window window = Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
+            ? desktop.MainWindow ?? throw new InvalidOperationException("The workbench window is unavailable.")
+            : throw new InvalidOperationException("The architecture smoke requires a classic desktop lifetime.");
         Pointer pointer = new(25, PointerType.Mouse, true);
         Point GetWindowPoint(int offset)
         {
@@ -2344,7 +2349,7 @@ internal static partial class Program
                 && node.Properties.GetValueOrDefault("Width") == "130");
         Check(!literalImagePreview.GetVisualDescendants().OfType<Avalonia.Controls.Image>().Any()
             && literalImagePreview.GetVisualDescendants().OfType<TextBlock>().Any(
-                static text => text.Text?.Contains("not loaded", StringComparison.OrdinalIgnoreCase) == true)
+                static text => text.Text?.Contains("unavailable", StringComparison.OrdinalIgnoreCase) == true)
             && literalImagePreview.GetVisualDescendants().OfType<TextBlock>().Any(
                 static text => text.Text?.Contains("https://example.invalid/never-load.png", StringComparison.Ordinal) == true)
             && !boundImagePreview.GetVisualDescendants().OfType<Avalonia.Controls.Image>().Any()
@@ -3535,8 +3540,11 @@ internal static partial class Program
 
         public override void OnFrameworkInitializationCompleted()
         {
-            IClassicDesktopStyleApplicationLifetime desktop =
-                (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+            if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                throw new InvalidOperationException("The architecture smoke requires a classic desktop lifetime.");
+            }
+
             ServiceCollection services = new();
             App.ConfigureServices(
                 services,
