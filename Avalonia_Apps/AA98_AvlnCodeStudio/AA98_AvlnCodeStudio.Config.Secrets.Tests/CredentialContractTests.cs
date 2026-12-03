@@ -30,6 +30,19 @@ public sealed class CredentialContractTests
     }
 
     [TestMethod]
+    public void CredentialId_RejectsUnpairedSurrogatesInEverySegment()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => new CredentialId("\uD800", "key"));
+        Assert.ThrowsExactly<ArgumentException>(() => new CredentialId("service", "\uDC00"));
+        Assert.ThrowsExactly<ArgumentException>(() => new CredentialId("service", "key", "\uD800x"));
+
+        CredentialId valid = new("service-\U0001F600", "key-\U0001F600", "scope-\U0001F600");
+        Assert.AreEqual("service-\U0001F600", valid.ServiceId);
+        Assert.AreEqual("key-\U0001F600", valid.Name);
+        Assert.AreEqual("scope-\U0001F600", valid.ScopeId);
+    }
+
+    [TestMethod]
     public void CredentialSecret_IsRedactedAndUnavailableAfterDisposal()
     {
         CredentialSecret secret = new("sensitive-token".AsSpan());
