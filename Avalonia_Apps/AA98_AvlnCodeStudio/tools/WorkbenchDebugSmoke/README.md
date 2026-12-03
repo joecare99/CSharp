@@ -37,9 +37,11 @@ NU1701 and net8/net9 framework-support warnings remain. The first-attempt and
 passing transcripts, with hashes and exact warning notes, are preserved in
 `tools\ReleaseAcceptance\workbench-project-debug-win-20261202c`.
 The successful run and adapter roots were removed. The first failed run's
-owned temporary root remains partially present because its synthetic
-`Debuggee` directory is still locked by an unidentified process; it was not
-force-deleted, and no process was stopped.
+root was initially retained because its synthetic `Debuggee` directory was
+locked and the owner could not be enumerated. A later process-reference check
+found no matching process, the archived console log matched its recorded
+SHA-256, and the root was removed and verified absent without stopping any
+process.
 
 Reproduce with a fresh external artifact/temp root and the verified adapter:
 
