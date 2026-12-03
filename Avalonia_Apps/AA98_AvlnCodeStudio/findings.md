@@ -1257,6 +1257,119 @@ The Windows Workbench project-launch smoke passes, and both owned smoke roots
 are now absent. Physical accessibility, the platform matrix, and overall
 release gates remain separate.
 
+### Current Windows net10 full-suite rerun (2026-12-03)
+
+The current-candidate full solution run used the physical `D:\Projekte` path
+and the isolated wrapper, but stalled in `AA98_AvlnCodeStudio.Tests` without
+further log/TRX progress. The owned run was stopped safely; no normal suite
+exit code or complete suite totals are available. Six completed TRXs contain
+**97 passed, 0 failed, 4 skipped**; five additional skip messages had appeared
+in the unfinished assembly but are not included in those counts. The partial
+build emitted 32 unsuppressed NU1701 lines and no other warning codes in the
+captured log. A selected 611-file source/config manifest matched before and
+after at SHA-256
+`EFFFF41B858341C44DB143F19F8A81723602C0D622B0FA7532717398510A3838`.
+
+The isolated root is intentionally retained to preserve partial evidence;
+process checks found no remaining process references. No unrelated process
+was terminated. Exact command, TRX hashes, warning inventory, and cleanup
+status are recorded in
+`tools/ReleaseAcceptance/fleet-release-win-net10-rerun-20261203/README.md`.
+This is an incomplete attempt, not a current-candidate pass. A read-only
+follow-up found that the last visible test event was the skipped
+`OpenDocument_DistinctCaseSensitivePathsOpenSeparateTabs` at `run.log` line
+190. The log contains no per-test start event and the stalled main test
+assembly produced no TRX, so the active test at the stall is not identifiable.
+See `tools/ReleaseAcceptance/fleet-win-suite-hang-review-20261203/README.md`.
+
+### Current WSL Linux net10 full-suite rerun (2026-12-03)
+
+The current full solution run passed **1,315 tests, failed 0, skipped 22**
+(1,337 total) across seven assemblies on WSL Ubuntu 26.04.1/.NET 10.0.404;
+exit code 0. `GetStatusAsync_ReadsCurrentSvnWorkingCopyWhenAvailable` was
+skipped because `svn` is absent, as expected by the corrected optional probe.
+The output contains 32 unsuppressed NU1701 lines and no other warning codes.
+No product or test source was changed.
+
+The parent used the existing user-local SDK
+`/home/mir/.dotnet/dotnet` and the physical checkout
+`/mnt/d/Projekte/CSharp/Avalonia_Apps/AA98_AvlnCodeStudio`; a fresh native
+`/tmp` root isolated artifacts and fixture temporaries. The root and results
+directory were absent after the wrapper run, and no TRX remained. The retained
+console log is
+`tools/ReleaseAcceptance/fleet-release-linux-net10-rerun-20261203/parent-linux-net10.log`,
+SHA-256
+`6C59F344EFA7220443E93C6B91AAEDE5198205DEF7A131FB27812D831B30BDD6`.
+No before/after source inventory was captured.
+
+### Windows main-assembly blame-hang diagnostic (2026-12-03)
+
+A focused `AA98_AvlnCodeStudio.Tests` net10 run with detailed console logging
+and VSTest `--blame-hang-timeout 5m --blame-hang-dump-type none` completed
+without reproducing the stall: **1,180 passed, 44 failed, 12 skipped** out of
+1,236; exit 1. No blame sequence or memory dump was produced. This does not
+identify the earlier active test, and the diagnostic is not a pass.
+
+The invocation used `C:\Projekte`, a junction to `D:\Projekte`, and put
+`TEMP`/`TMP` under the repository. Reparse-point guards rejected some
+configuration/vault/artifact paths; generated temporary projects inherited
+central package management and failed with NU1008; other failures involved
+artifact paths and missing directories. Not all failures were individually
+attributed, so these results are not comparable to the prior physical-path
+full-solution run and do not demonstrate a product regression. The log retained
+26 unsuppressed NU1701 lines. Exact command and hashes are in
+`tools/ReleaseAcceptance/fleet-win-main-hang-blame-20261203/README.md`.
+
+Cleanup removed most of the task root, but 13 files (3,502,224 bytes) remain in
+its VBCSCompiler analyzer cache. Restart Manager identified PID 20208 as a
+holder; exclusive ownership was not established, so it was not terminated.
+A single corrected focused rerun uses the physical `D:\Projekte` checkout and
+external temporary directories; the prior locked files remain untouched.
+
+### Corrected Windows physical-path main-assembly rerun (2026-12-03)
+
+The one corrected `AA98_AvlnCodeStudio.Tests` net10 run used the physical
+`D:\Projekte` checkout and an external `D:\Projekte\CSharp\Temp` root for
+artifacts and test temporaries. It completed **1,224 passed, 0 failed,
+12 skipped** (1,236 total), exit 0. The configured five-minute VSTest
+per-test blame timeout did not trigger; there was no blame sequence or dump.
+The run logged 26 unsuppressed NU1701 warning lines. The main-assembly stall
+did not reproduce, but this focused run neither tests the full solution nor
+identifies which test was active during the earlier full-solution stall.
+
+The log/TRX hashes and command are recorded in
+`tools/ReleaseAcceptance/fleet-win-main-physical-hang-rerun-20261203/README.md`.
+Cleanup removed unlocked artifacts and temporary files. Twenty-nine files
+(8,443,904 bytes) remain in the task's VBCSCompiler cache, held by PIDs 20256
+and 20648; neither compiler server was stopped because it may be shared.
+The prior diagnostic's 13 locked files and PID 20208 were left untouched.
+
+### Current Windows net10 full solution rerun (2026-12-03)
+
+The unfiltered solution run from the physical `D:\Projekte` checkout completed
+successfully: **1,321 passed, 0 failed, 16 skipped** (1,337 total) across seven
+test projects, exit 0. No stall occurred. The previously stalled
+`LanguageOperations_ApplyUnsavedReferenceSourcesInEachSelectedFramework`
+passed in 20 seconds. The configured ten-minute per-test blame timeout did not
+trigger; no sequence or dump was produced.
+
+The 966-file selected input manifest matched before and after at SHA-256
+`352EB754B6B6298AC0478319746B148FDC5CA768758947E93D73DD3B7871F35D`.
+This is evidence for the two inventory snapshots, not proof against transient
+changes or all external inputs. The unsuppressed log contained 32 NU1701 lines
+and two uncoded framework-support notices for `Microsoft.Extensions.DependencyInjection.Abstractions`
+11.0.0 on net8/net9. The full command, per-project counts, seven TRX hashes,
+console-log hash, inventory script and limits are in
+`tools/ReleaseAcceptance/fleet-release-win-physical-fullsuite-rerun-20261203/README.md`.
+
+The isolated artifact root was removed. Three analyzer files (834,000 bytes)
+remain in the external temporary root, held by potentially shared compiler
+PID 5468; it was not stopped. No old diagnostic root was touched. Together
+with the current WSL net10 pass above, this completes the current-candidate
+Windows and Linux net10 solution-suite reruns, but not the broader release
+gate (older targets, Windows DAP availability, CI/release automation,
+launch-profile ownership and physical accessibility remain open).
+
 ### WSLg Workbench architecture smoke; physical input remains blocked (2026-12-03)
 
 The full Workbench architecture smoke passed on WSLg/Linux with .NET SDK
@@ -1332,3 +1445,71 @@ command line referenced the path, but deletion was denied for an analyzer DLL.
 No process was terminated and no handle owner was identified. Exact commands,
 test identities, warnings, and retained evidence are recorded in
 `tools/ReleaseAcceptance/debug-real-abort-20261203/README.md`.
+
+### MSBuild package-target alignment (2026-12-03)
+
+The Windows net10 warning graph traced `Microsoft.Build 18.12.2`,
+`Microsoft.Build.Framework 18.12.2`, and `Microsoft.Build.Utilities.Core
+18.12.2` to direct package references in the external
+`CSharpBible\Data\Workbench.Builder\Workbench.Builder.Core` project. Under
+SDK 11 that project targets net10 and net11. The 18.12.2 MSBuild packages
+`Microsoft.Build` package has net11 and .NET Framework groups but no net10
+group, so net10 selected .NET Framework assets; that group pulled
+`Microsoft.IO.Redist 6.1.0`, which only provides net472 assets.
+Roslyn `Microsoft.CodeAnalysis.Workspaces.MSBuild 5.12.0` declares
+`Microsoft.Build.Framework 18.7.1` as the net10 dependency floor, and the
+18.7.1 MSBuild package family supplies net10 assets.
+
+The external builder now references MSBuild, Framework, and Utilities Core
+18.7.1 only for net10 while preserving 18.12.2 for net11. The UI explicitly
+uses the same 18.7.1 net10 compile assets with runtime exclusion and private
+assets, as required by `Microsoft.Build.Locator`; its runtime therefore
+continues to use the registered SDK MSBuild assemblies. The central Roslyn
+5.12.0 pins, StringTools 18.12.2 pin, and net8/net9 targeting policy were not
+changed. This is target-asset alignment to the declared net10 dependency,
+not a blanket downgrade.
+
+Verification on Windows SDK 11.0.100:
+
+- Forced full-solution restore across all target frameworks succeeded.
+  `Workbench.Builder.Core` assets resolve 18.7.1/net10 and 18.12.2/net11;
+  the separate net11 restore/build succeeded with zero warnings.
+- Full solution net10 build succeeded with zero errors. Its summary contains
+  four warning identities: two `NU1701` identities on the preserved net8 path
+  (`Microsoft.Build 17.14.28` and `Microsoft.IO.Redist 6.1.0`) plus the two
+  unchanged DI.Abstractions 11.0.0 net8/net9 support notices. The captured
+  build log repeats those diagnostics, producing four `NU1701` lines and four
+  support-notice lines. The focused workspace/syntax test selection passed
+  **50**, failed **0**, skipped **4**; its build/test log contains no warning
+  lines.
+- The external `Workbench.Builder.Core.Tests` net10 project was then restored,
+  built, and tested in a separate artifact root: **108 passed, 0 failed, 0
+  skipped**, exit 0. No compiler/build warning diagnostics were present.
+  Transcript and TRX are retained under
+  `tools/ReleaseAcceptance/fleet-msbuild-warning-alignment-20261203` with
+  SHA-256 `75D8CA2F5055795742F49C22566F5D5D1E910C63575A759E9C5110F3844FE0B4`
+  and `A841209D5D0DAD2620A3ACA3F284119E855F5FD8D48B5E715B843F3F6B64FF55`.
+  Exact invocation:
+
+  ```powershell
+  & 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\tools\build\dotnet-isolated.ps1' test `
+    'D:\Projekte\CSharp\CSharpBible\Data\Workbench.Builder\Workbench.Builder.Core.Tests\Workbench.Builder.Core.Tests.csproj' `
+    --framework net10.0 --disable-build-servers --nologo `
+    --logger 'console;verbosity=normal' `
+    --logger 'trx;LogFileName=workbench-builder-core-tests-post-alignment.trx' `
+    --results-directory 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\tools\ReleaseAcceptance\fleet-msbuild-warning-alignment-20261203' `
+    '-p:HostArtifactRoot=D:\Projekte\CSharp\Temp\workbench-builder-core-tests-post-alignment-20261203\artifacts' `
+    2>&1 | Tee-Object -FilePath 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\tools\ReleaseAcceptance\fleet-msbuild-warning-alignment-20261203\workbench-builder-core-tests-post-alignment.log'
+  ```
+- Before alignment, the latest full Windows net10 solution test run passed
+  1,321/0/16 across seven test projects and logged 32 `NU1701` lines plus two
+  framework-support notices: 15 lines for `Microsoft.Build 18.12.2`, 15 for
+  `Microsoft.IO.Redist 6.1.0`, and 2 for `Microsoft.Build 17.14.28`. The
+  post-change full solution build no longer reports the 18.12.2/net10 fallback
+  chain. The remaining NU1701 warnings belong to the unchanged net8 package
+  branch; the DI.Abstractions notices remain unsuppressed.
+
+Exact logs and TRX are retained under
+`tools/ReleaseAcceptance/fleet-msbuild-warning-alignment-20261203`. This was a
+focused package/build validation, not a post-change full-suite or Linux
+acceptance run; prior full-suite results are not reclassified.
