@@ -902,6 +902,32 @@ creation and is superseded. This component test does not complete the separate
 full Workbench project-launch smoke or physical accessibility gate. Details:
 `tools\ReleaseAcceptance\workbench-pid-live-smoke-20261202c\README.md`.
 
+### Live Linux PID attach acceptance (2026-12-03)
+
+The same real `AttachSession_StopsAtBreakpointAndDetachesWithoutKillingTarget`
+integration passed on WSL Ubuntu 26.04.1 with .NET SDK 10.0.404 and the
+existing NetCoreDbg 3.2.0-1 (**1 passed, 0 failed, 0 skipped**). It attached
+to the test-owned debuggee, hit a source breakpoint, read a stack trace,
+detached, asserted the target was still alive, then released it and verified
+exit code 0. No unrelated process was used or terminated.
+
+The run used `tools/build/dotnet-isolated.sh` with a fresh native `/tmp`
+artifact root. Restore/build emitted 28 warning instances (26 NU1701 and two
+net8/net9 framework-support warnings), with no test-run warnings or build
+errors. SHA-256: console log
+`A7F92864029C52721A12C853142DD355FFE4FAA19E99A8B9F979ADC6FE3626F0`,
+TRX
+`0E999AAE600561F8B92E6ABE48C3B4C540F0127604265ED29C488C722C37532D`,
+invocation
+`3697203D657855C3256ED4A35B8076561F800D269B4DD47806DF9415E2707F97`.
+The isolated root was checked absent after confirming no acceptance/debugger/
+target processes remained; `/tmp` returned to 0% usage. The successful Linux
+restore/build, together with the separate MTP full-project fixture run,
+exercises the external `Workbench.Builder.Core` path in the current
+`IsolatedArtifacts.props` configuration. These are focused component/test
+graph checks, not full-solution, Windows-DAP, or physical accessibility
+acceptance. Evidence: `tools\ReleaseAcceptance\debug-pid-linux-20261203`.
+
 ### Multi-file partial-commit rollback regression (2026-12-02)
 
 Added a deterministic interleaving test where the second target changes
@@ -971,6 +997,28 @@ SHA-256
 `67E1F42421FAC02B83E66C844F04268B1BE22CBBE292E928B143A2D824C819E8`.
 The run retained 26 NU1701 and two net8/net9 support warnings, no compiler
 warnings, and no suppressions. Targeted whitespace verification passed.
+
+### Linux MTP full-project acceptance (2026-12-03)
+
+The real `MtpServerModeTestServiceTests.RealMtpFixture_DiscoversRunsSelectedCaseAndWholeProject`
+integration passed **1/1** on WSL Ubuntu 26.04.1 with .NET SDK 10.0.404.
+The fixture covered MTP discovery, exact selected-case execution, and
+unfiltered whole-project execution. It ran through
+`tools/build/dotnet-isolated.sh` with a unique native `/tmp` artifact root;
+the Linux build also restored and built the external
+`Workbench.Builder.Core` project using the current isolated-path configuration.
+The transcript reports 13 NU1701 warnings, two net8/net9 framework-support
+warnings, and no build errors. No product code changed.
+
+Evidence and hashes are in
+`tools\ReleaseAcceptance\mtp-linux-full-project-20261203`:
+`exact-test.log` SHA-256
+`03e9d31919a6d9bbfa3082cddc730107a1e85cf95889002cd73c84105ad37b07`,
+TRX SHA-256
+`0475aaacc9c0b22dfe51c7ba403643ac7d3eca0f199b158a6344a2eda9068e4c`.
+The isolated root was removed and verified absent. This is one real MSTest/MTP
+net10 fixture, not MTP-debugging support, arbitrary-adapter compatibility, or
+a full solution/release acceptance.
 
 ### RAD TextBlock AutomationProperties.LiveSetting (2026-12-02)
 
@@ -1191,7 +1239,10 @@ removed and verified absent. The first failed attempt's owned root remains
 partially present because its synthetic `Debuggee` directory is locked. No
 matching debuggee process or process command line referencing the root was
 found; Windows Restart Manager could not enumerate the lock owner (access
-denied). The root was not force-deleted.
+denied). The root was retained rather than force-deleted. A later cleanup
+attempt verified the archived console-log SHA-256 and found no relevant process
+reference; the root was removed and verified absent without stopping any
+process.
 
 Transcripts and hashes are preserved in
 `tools\ReleaseAcceptance\workbench-project-debug-win-20261202c\README.md`:
@@ -1199,7 +1250,6 @@ the failed attempt SHA-256 is
 `66C6D907500CF03250B0700D9A8061F93DCC551AD2BF2D776BB746E2F98EAA78`, and
 the passing retry SHA-256 is
 `B1527C65B5CD90E1D38D098A9DFACC4DC5876E4D910390F0029E0905AFCDC5E5`.
-The Windows Workbench project-launch smoke passes. Cleanup of the first
-attempt's locked fixture root remains blocked; this does not change the
-successful retry result. Physical accessibility, the platform matrix, and
-overall release gates remain separate.
+The Windows Workbench project-launch smoke passes, and both owned smoke roots
+are now absent. Physical accessibility, the platform matrix, and overall
+release gates remain separate.

@@ -23,6 +23,7 @@
     <BaseOutputPath Condition="'$(HostArtifactRoot)' == ''">$(HostOutputRoot)\$(MSBuildProjectName)\</BaseOutputPath>
     <BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' != ''">$(HostArtifactRoot)\obj.net\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
     <BaseIntermediateOutputPath Condition="'$(HostArtifactRoot)' == ''">$(HostIntermediateRoot)\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
     <OutputPath Condition="'$(Configuration)' == ''">$(BaseOutputPath)Debug\</OutputPath>
     <OutputPath Condition="'$(Configuration)' != ''">$(BaseOutputPath)$(Configuration)\</OutputPath>
   </PropertyGroup>

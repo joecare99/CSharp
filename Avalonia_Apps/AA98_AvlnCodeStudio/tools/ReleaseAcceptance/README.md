@@ -288,6 +288,16 @@ not a pass.
   full-project or release acceptance. VSTest remains the default and MTP is
   explicit opt-in; only discovery and selected-case execution are supported.
   MTP debugging and full-project execution are not established.
+- On December 3, 2026, the real
+  `RealMtpFixture_DiscoversRunsSelectedCaseAndWholeProject` integration passed
+  1/1 on WSL Ubuntu 26.04.1/.NET SDK 10.0.404. This exercises MTP discovery,
+  selected-case execution, and unfiltered full-project execution through the
+  isolated Linux wrapper; the external `Workbench.Builder.Core` also restored
+  and built under the current isolated artifact configuration. The log shows
+  13 NU1701 and two net8/net9 framework-support warnings, with no build errors.
+  Logs, TRX, and hashes are in
+  `mtp-linux-full-project-20261203`. This is a focused real fixture, not
+  general MTP/runtime, debugger, or release acceptance.
 - The unfiltered net10 solution reruns on December 1, 2026 did not pass:
   Windows 10.0.19045 / SDK 11.0.100 reported 1,262 passed, 28 failed and
   16 skipped; WSL Ubuntu 26.04.1 / SDK 10.0.404 reported 1,279 passed,
@@ -411,6 +421,17 @@ not a pass.
   warnings remain. Both transcripts and hashes are preserved in
   `workbench-project-debug-win-20261202c\README.md`. The PID attach details
   remain in `workbench-pid-live-smoke-20261202c\README.md`.
+- The real PID attach/breakpoint/stack/detach component integration also passed
+  under WSL Ubuntu 26.04.1/.NET SDK 10.0.404 with the existing NetCoreDbg
+  3.2.0-1 (**1/1**, no failures or skips); the owned target survived detach
+  and then exited normally. The isolated wrapper restored/built the external
+  `Workbench.Builder.Core` under the current artifact-path configuration.
+  Build/restore reported 26 NU1701 and two net8/net9 support-warning
+  instances; the test itself reported no warnings. Log and TRX hashes are in
+  `debug-pid-linux-20261203\hashes.txt`; the owned `/tmp` root was removed.
+  This complements the Windows component attach and Linux project-launch
+  smokes, but does not close the full Windows/Linux Release or accessibility
+  gates.
 - Workbench and standalone host smokes use programmatic UI interaction. Perform
   and record physical keyboard and screen-reader acceptance separately.
 - Launch profiles remain read-only and are not loaded or executed by these
