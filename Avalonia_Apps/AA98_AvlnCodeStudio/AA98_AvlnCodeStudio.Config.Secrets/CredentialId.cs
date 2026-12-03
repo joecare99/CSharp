@@ -1,10 +1,13 @@
 using System;
+using System.Text;
 
 namespace AA98_AvlnCodeStudio.Config.Secrets;
 
 /// <summary>Identifies one credential without containing its secret value.</summary>
 public sealed record CredentialId
 {
+    private static readonly UTF8Encoding s_utf8 = new(false, true);
+
     /// <summary>Creates a stable service/name identifier and optional provider-defined scope.</summary>
     public CredentialId(string serviceId, string name, string? scopeId = null)
     {
@@ -29,6 +32,15 @@ public sealed record CredentialId
             || value.IndexOfAny(['\r', '\n', '\0']) >= 0)
         {
             throw new ArgumentException("Credential identifiers must be trimmed and contain no control delimiters.", parameterName);
+        }
+
+        try
+        {
+            _ = s_utf8.GetByteCount(value);
+        }
+        catch (EncoderFallbackException exception)
+        {
+            throw new ArgumentException("Credential identifiers must contain valid Unicode.", parameterName, exception);
         }
 
         return value;

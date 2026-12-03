@@ -19,6 +19,10 @@ Windows credential storage uses the OS Credential Manager API; the encrypted fil
 
 `CredentialId` contains only stable service/name/scope identifiers. `ICredentialProvider` exposes availability, retrieval, storage, and deletion without coupling consumers to a platform or a vault format. A retrieved `CredentialSecret` is owned by the caller and must be disposed. A secret passed to `SetAsync` is borrowed for that call only; providers must not retain the instance.
 
+Each credential ID segment must contain valid Unicode: unpaired UTF-16 surrogates are rejected. Previously, Windows and Linux storage encoded such invalid segments with replacement characters, so distinct invalid IDs could address the same credential. Existing entries created using invalid IDs cannot be addressed with those IDs through this API; no automatic migration is attempted. Valid Unicode IDs and their storage names are unchanged.
+
+The malformed-ID regression failed before the fix; the Windows net10 component suite then passed 20 tests with 4 opt-in platform tests skipped, without warning diagnostics. Commands and retained evidence: `tools\ReleaseAcceptance\credential-id-unicode-20261203\README.md`.
+
 `CredentialSecret` keeps its own mutable character buffer and clears it on disposal. This does not erase caller-owned buffers, immutable strings created by integrations, copies made by providers, OS caches, swap, or crash dumps. Callers should avoid converting secrets to strings and should keep their lifetime short. `ToString()` is always redacted.
 
 `CredentialProviderCatalog` resolves only an explicitly requested provider ID, rejects duplicate IDs, and never selects a fallback. Hosts should surface unavailable/locked status to the user rather than switching backends implicitly. Fake-provider contract tests cover ownership-compatible set/get/delete and explicit provider selection.
