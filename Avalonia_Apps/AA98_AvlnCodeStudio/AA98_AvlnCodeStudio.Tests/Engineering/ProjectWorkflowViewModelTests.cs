@@ -634,6 +634,327 @@ public sealed class ProjectWorkflowViewModelTests
         await Dispatcher.UIThread.InvokeAsync(TestExplorerMtpCoreAsync);
     }
 
+#if NET10_0
+    [TestMethod]
+    public async Task TestExplorer_RealMtpCancellationRecoversWorkbench()
+    {
+        if (OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+        {
+            Assert.Inconclusive("The Avalonia editor requires a graphical display.");
+        }
+        if (Environment.GetEnvironmentVariable(IsolatedDebugProcessVariable) != "1")
+        {
+            await RunDebugTestsIsolatedAsync(nameof(TestExplorer_RealMtpCancellationRecoversWorkbench), expectedCount: 1);
+            return;
+        }
+        await DebugUiReady.Value.WaitAsync(TimeSpan.FromSeconds(20));
+        await Dispatcher.UIThread.InvokeAsync(TestExplorerRealMtpCancellationCoreAsync);
+    }
+
+    private static async Task TestExplorerRealMtpCancellationCoreAsync()
+    {
+        DirectoryInfo? repository = new(AppContext.BaseDirectory);
+        while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "Directory.Packages.props")))
+            repository = repository.Parent;
+        using Fixture fixture = await Fixture.CreateAsync(
+            debugCase: true, realMtpService: new MtpServerModeTestService(),
+            rootParent: repository?.FullName ?? AppContext.BaseDirectory);
+        MainWindowViewModel vm = fixture.ViewModel;
+        string sourceRoot = Path.GetDirectoryName(fixture.SecondProject)!;
+        string outputRoot = Path.Combine(fixture.Root, "mtp-output");
+        string assemblyPath = Path.Combine(outputRoot, "Debug", "net10.0", "Tests.dll");
+        string runnerRoot = Path.GetDirectoryName(assemblyPath)!;
+        string entered = Path.Combine(runnerRoot, "entered");
+        string release = Path.Combine(runnerRoot, "release");
+        string completed = Path.Combine(runnerRoot, "completed");
+        string sentinelStop = Path.Combine(runnerRoot, "sentinel-stop");
+        await File.WriteAllTextAsync(fixture.SecondProject, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <OutputType>Exe</OutputType>
+                <EnableMSTestRunner>true</EnableMSTestRunner>
+                <ImplicitUsings>enable</ImplicitUsings>
+                <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="MSTest.TestFramework" Version="4.5.3" />
+                <PackageReference Include="MSTest.TestAdapter" Version="4.5.3" />
+              </ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, "Program.cs"), """
+            using System.Reflection;
+            using Microsoft.Testing.Extensions;
+            using Microsoft.Testing.Platform.Builder;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            if (args.Length == 1 && args[0] == "sentinel")
+            {
+                for (int i = 0; i < 600 && !File.Exists(Path.Combine(AppContext.BaseDirectory, "sentinel-stop")); i++)
+                    await Task.Delay(100);
+                return 0;
+            }
+            ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
+            builder.AddMSTest(() => new[] { Assembly.GetExecutingAssembly() });
+            using ITestApplication app = await builder.BuildAsync();
+            return await app.RunAsync();
+
+            [TestClass]
+            public sealed class CancellationFixtureTests
+            {
+                [TestMethod]
+                public async Task BlockingCase()
+                {
+                    string root = AppContext.BaseDirectory;
+                    string marker = Path.Combine(root, "entered");
+                    await File.WriteAllTextAsync(marker + ".new", Environment.ProcessId.ToString());
+                    File.Move(marker + ".new", marker, overwrite: true);
+                    for (int i = 0; i < 600 && !File.Exists(Path.Combine(root, "release")); i++)
+                        await Task.Delay(100);
+                    await File.WriteAllTextAsync(Path.Combine(root, "completed"), "completed");
+                }
+            }
+            """);
+        (int buildExit, string buildOutput) = await RunDotNetAsync(
+            sourceRoot, "build", fixture.SecondProject, "--configuration", "Debug",
+            "-p:BaseOutputPath=" + outputRoot + Path.DirectorySeparatorChar,
+            "-p:BaseIntermediateOutputPath=" + Path.Combine(fixture.Root, "mtp-obj") + Path.DirectorySeparatorChar);
+        Assert.AreEqual(0, buildExit, buildOutput);
+        Assert.IsTrue(File.Exists(assemblyPath), buildOutput);
+
+        fixture.Resolver.InspectAsync(Arg.Any<ProjectWorkflowContext>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(new ProjectTargetInspection
+            {
+                Context = call.Arg<ProjectWorkflowContext>(),
+                Configurations = ["Debug", "Release"],
+                TargetFrameworks = ["net10.0"],
+                TargetFramework = "net10.0",
+                TargetPath = assemblyPath,
+                OutputType = "Exe",
+                FrameworkIdentifier = ".NETCoreApp",
+                IsTestProject = "true",
+            }));
+        ProcessStartInfo sentinelStart = new("dotnet") { UseShellExecute = false };
+        sentinelStart.ArgumentList.Add(assemblyPath);
+        sentinelStart.ArgumentList.Add("sentinel");
+        using Process sentinel = Process.Start(sentinelStart)!;
+        Task? operation = null;
+        try
+        {
+            vm.SelectedWorkflowProject = vm.Workspace!.Projects[1];
+            await vm.InspectSelectedProjectCommand.ExecuteAsync(null);
+            Assert.IsFalse(vm.UseMtpTestRunner);
+            vm.UseMtpTestRunner = true;
+            await vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
+            vm.SelectedDiscoveredTestCase = vm.DiscoveredTestCases.Single();
+
+            foreach (bool projectRun in new[] { false, true })
+            {
+                if (File.Exists(entered))
+                {
+                    File.Delete(entered);
+                }
+                operation = projectRun
+                    ? vm.TestSelectedProjectCommand.ExecuteAsync(null)
+                    : vm.RunDiscoveredTestCaseCommand.ExecuteAsync(null);
+                using CancellationTokenSource markerTimeout = new(TimeSpan.FromSeconds(30));
+                while (!File.Exists(entered))
+                {
+                    Assert.IsFalse(operation.IsCompleted, vm.ProjectWorkflowStatus);
+                    await Task.Delay(50, markerTimeout.Token);
+                }
+                int runnerId = int.Parse(await File.ReadAllTextAsync(entered));
+                using Process runner = Process.GetProcessById(runnerId);
+                Assert.IsFalse(runner.HasExited);
+                Assert.IsFalse(sentinel.HasExited);
+                Assert.IsTrue(vm.ProjectWorkflowBusy);
+                Assert.IsTrue(vm.CancelProjectWorkflowCommand.CanExecute(null));
+                Assert.IsFalse(vm.RunDiscoveredTestCaseCommand.CanExecute(null));
+                Assert.IsFalse(vm.TestSelectedProjectCommand.CanExecute(null));
+                vm.CancelProjectWorkflowCommand.Execute(null);
+                await operation.WaitAsync(TimeSpan.FromSeconds(30));
+                await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.IsFalse(sentinel.HasExited, "Cancellation must not terminate an unrelated process.");
+                Assert.IsFalse(File.Exists(completed), "The canceled runner must not finish the blocked test.");
+                Assert.AreEqual(0, vm.ProjectTestResults.Count);
+                Assert.AreEqual("Project action canceled.", vm.ProjectWorkflowStatus);
+                Assert.AreEqual(vm.ProjectWorkflowStatus, vm.Editor.StatusText);
+                Assert.IsFalse(vm.ProjectWorkflowBusy);
+                Assert.IsFalse(vm.CancelProjectWorkflowCommand.CanExecute(null));
+                Assert.IsTrue(vm.RunDiscoveredTestCaseCommand.CanExecute(null));
+                Assert.IsTrue(vm.TestSelectedProjectCommand.CanExecute(null));
+            }
+
+            await File.WriteAllTextAsync(release, "release");
+            await vm.RunDiscoveredTestCaseCommand.ExecuteAsync(null);
+            Assert.IsTrue(File.Exists(completed));
+            StringAssert.Contains(vm.ProjectWorkflowStatus, "Passed.");
+            Assert.AreEqual(1, vm.ProjectTestResults.SelectMany(group => group.Children).Count());
+            await fixture.Tests.DidNotReceive().RunTestsAsync(Arg.Any<TestRunRequest>(), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(release, "release");
+            await File.WriteAllTextAsync(sentinelStop, "stop");
+            try
+            {
+                await sentinel.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            catch (TimeoutException)
+            {
+                sentinel.Kill(entireProcessTree: true);
+                await sentinel.WaitForExitAsync();
+            }
+            if (operation is not null && !operation.IsCompleted)
+            {
+                vm.CancelProjectWorkflowCommand.Execute(null);
+                await operation.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task TestExplorer_RealMtpFixtureUsesTheWorkbenchWorkflow()
+    {
+        if (OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+        {
+            Assert.Inconclusive("The Avalonia editor requires a graphical display.");
+        }
+        if (Environment.GetEnvironmentVariable(IsolatedDebugProcessVariable) != "1")
+        {
+            await RunDebugTestsIsolatedAsync(nameof(TestExplorer_RealMtpFixtureUsesTheWorkbenchWorkflow), expectedCount: 1);
+            return;
+        }
+        await DebugUiReady.Value.WaitAsync(TimeSpan.FromSeconds(20));
+        await Dispatcher.UIThread.InvokeAsync(TestExplorerRealMtpCoreAsync);
+    }
+
+    private static async Task TestExplorerRealMtpCoreAsync()
+    {
+        using Fixture fixture = await Fixture.CreateAsync(
+            debugCase: true,
+            realMtpService: new MtpServerModeTestService());
+        MainWindowViewModel vm = fixture.ViewModel;
+        string sourceRoot = Path.GetDirectoryName(fixture.SecondProject)!;
+        string outputRoot = Path.Combine(fixture.Root, "mtp-output");
+        string intermediateRoot = Path.Combine(fixture.Root, "mtp-obj");
+        string outputRootWithSeparator = outputRoot + Path.DirectorySeparatorChar;
+        string intermediateRootWithSeparator = intermediateRoot + Path.DirectorySeparatorChar;
+        string assemblyPath = Path.Combine(outputRoot, "Debug", "net10.0", "Tests.dll");
+        string tracePath = Path.Combine(outputRoot, "Debug", "net10.0", "mtp-workbench.trace");
+        await File.WriteAllTextAsync(fixture.SecondProject, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <OutputType>Exe</OutputType>
+                <EnableMSTestRunner>true</EnableMSTestRunner>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>enable</ImplicitUsings>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="MSTest.TestFramework" Version="4.5.3" />
+                <PackageReference Include="MSTest.TestAdapter" Version="4.5.3" />
+              </ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, "Program.cs"), """
+            using System.Reflection;
+            using Microsoft.Testing.Extensions;
+            using Microsoft.Testing.Platform.Builder;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
+            builder.AddMSTest(() => new[] { Assembly.GetExecutingAssembly() });
+            using ITestApplication app = await builder.BuildAsync();
+            return await app.RunAsync();
+
+            [TestClass]
+            public sealed class WorkbenchFixtureTests
+            {
+                [TestMethod]
+                public void SelectedCase()
+                    => File.AppendAllText("mtp-workbench.trace", "selected" + Environment.NewLine);
+
+                [TestMethod]
+                public void UnselectedCase()
+                {
+                    File.AppendAllText("mtp-workbench.trace", "unselected" + Environment.NewLine);
+                    Assert.Fail("intentional MTP integration fixture failure");
+                }
+            }
+            """);
+        (int buildExit, string buildOutput) = await RunDotNetAsync(
+            sourceRoot,
+            "build",
+            fixture.SecondProject,
+            "--configuration", "Debug",
+            "-p:BaseOutputPath=" + outputRootWithSeparator,
+            "-p:BaseIntermediateOutputPath=" + intermediateRootWithSeparator);
+        Assert.AreEqual(0, buildExit, buildOutput);
+        Assert.IsTrue(File.Exists(assemblyPath), buildOutput);
+
+        fixture.Resolver.InspectAsync(Arg.Any<ProjectWorkflowContext>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(new ProjectTargetInspection
+            {
+                Context = call.Arg<ProjectWorkflowContext>(),
+                Configurations = ["Debug", "Release"],
+                TargetFrameworks = ["net10.0"],
+                TargetFramework = "net10.0",
+                TargetPath = assemblyPath,
+                OutputType = "Exe",
+                FrameworkIdentifier = ".NETCoreApp",
+                IsTestProject = "true",
+            }));
+        fixture.Discovery.DiscoverAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new TestDiscoveryResult([], [])));
+
+        vm.SelectedWorkflowProject = vm.Workspace!.Projects[1];
+        await vm.InspectSelectedProjectCommand.ExecuteAsync(null);
+        Assert.IsFalse(vm.UseMtpTestRunner, "MTP must require an explicit opt-in.");
+        await vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
+        Assert.AreEqual(0, vm.DiscoveredTestCases.Count);
+        StringAssert.Contains(vm.ProjectWorkflowStatus, "VSTest discovered 0 cases.");
+        await fixture.Discovery.Received(1).DiscoverAsync(
+            assemblyPath, sourceRoot, Arg.Any<CancellationToken>());
+
+        vm.UseMtpTestRunner = true;
+        await vm.DiscoverAdapterTestsCommand.ExecuteAsync(null);
+        Assert.AreEqual(2, vm.DiscoveredTestCases.Count);
+        StringAssert.Contains(vm.ProjectWorkflowStatus, "MTP server mode discovered 2 cases.");
+        DiscoveredTestCase selected = vm.DiscoveredTestCases.Single(test =>
+            test.DisplayName.Contains("SelectedCase", StringComparison.Ordinal));
+        Assert.AreEqual(TestCaseProvider.MicrosoftTestingPlatformServerMode, selected.Provider);
+        Assert.IsFalse(string.IsNullOrEmpty(selected.Id));
+        Assert.AreNotEqual(selected.DisplayName, selected.Id);
+        Assert.AreEqual(string.Empty, selected.ExecutorUri);
+        Assert.AreEqual(string.Empty, selected.FullyQualifiedName);
+
+        vm.SelectedDiscoveredTestCase = selected;
+        Assert.IsFalse(vm.DebugDiscoveredTestCaseCommand.CanExecute(null));
+        await vm.DebugDiscoveredTestCaseCommand.ExecuteAsync(null);
+        Assert.IsFalse(File.Exists(tracePath), "A rejected debug request must not execute the MTP case.");
+        await vm.RunDiscoveredTestCaseCommand.ExecuteAsync(null);
+        CollectionAssert.AreEqual(new[] { "selected" }, await File.ReadAllLinesAsync(tracePath));
+        StringAssert.Contains(vm.ProjectWorkflowStatus, "Test case (");
+        StringAssert.Contains(vm.ProjectWorkflowStatus, "Passed.");
+        Assert.AreEqual("Passed: " + selected.DisplayName,
+            vm.ProjectTestResults.Single().Children.Single().Label);
+
+        File.Delete(tracePath);
+        await vm.TestSelectedProjectCommand.ExecuteAsync(null);
+        StringAssert.Contains(vm.ProjectWorkflowStatus, "MTP project tests (Tests): Failed (2 total).");
+        Assert.AreEqual("Project tests: 1 passed, 1 failed, 0 skipped.", vm.Editor.NotificationText);
+        CollectionAssert.AreEquivalent(
+            new[] { "Passed: " + selected.DisplayName, "Failed: "
+                + vm.DiscoveredTestCases.Single(test => test.DisplayName.Contains("UnselectedCase", StringComparison.Ordinal)).DisplayName },
+            vm.ProjectTestResults.SelectMany(group => group.Children).Select(result => result.Label).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "selected", "unselected" }, await File.ReadAllLinesAsync(tracePath));
+        await fixture.Tests.DidNotReceive().RunTestsAsync(
+            Arg.Any<TestRunRequest>(), Arg.Any<CancellationToken>());
+    }
+#endif
+
     private static async Task TestExplorerMtpCoreAsync()
     {
         using Fixture fixture = await Fixture.CreateAsync(useOutputDirectory: true, debugCase: true);
@@ -1394,6 +1715,42 @@ public sealed class ProjectWorkflowViewModelTests
     }
 
     [TestMethod]
+    public async Task DebugDiscoveredTestCase_ReportsCancellationFromExecutionService()
+    {
+        if (Environment.GetEnvironmentVariable(IsolatedDebugProcessVariable) != "1")
+        {
+            await RunDebugTestsIsolatedAsync(
+                nameof(DebugDiscoveredTestCase_ReportsCancellationFromExecutionService), expectedCount: 1);
+            return;
+        }
+
+        await DebugUiReady.Value.WaitAsync(TimeSpan.FromSeconds(20));
+        await Dispatcher.UIThread.InvokeAsync(DebugDiscoveredTestCaseCancellationCoreAsync);
+    }
+
+    private static async Task DebugDiscoveredTestCaseCancellationCoreAsync()
+    {
+        using Fixture fixture = await Fixture.CreateAsync(useOutputDirectory: true, debugCase: true);
+        MainWindowViewModel vm = fixture.ViewModel;
+        vm.SelectedWorkflowProject = vm.Workspace!.Projects[1];
+        await vm.InspectSelectedProjectCommand.ExecuteAsync(null);
+        DiscoveredTestCase selected = new("id", "executor", "assembly", "Example.Canceled", "Canceled", null, null);
+        vm.DiscoveredTestCases.Add(selected);
+        vm.SelectedDiscoveredTestCase = selected;
+        ITestCaseDebugExecutionService debug = (ITestCaseDebugExecutionService)fixture.CaseExecution;
+        debug.DebugCaseAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DiscoveredTestCase>(),
+                Arg.Any<Func<int, CancellationToken, Task<IAsyncDisposable>>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<TestRunSummary>(new OperationCanceledException()));
+
+        await vm.DebugDiscoveredTestCaseCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("Project action canceled.", vm.ProjectWorkflowStatus);
+        Assert.AreEqual("Project action canceled.", vm.Editor.StatusText);
+        Assert.IsFalse(vm.ProjectWorkflowBusy);
+        Assert.IsFalse(vm.HasDebugSession);
+    }
+
+    [TestMethod]
     [DataRow("unchanged")]
     [DataRow("cancel")]
     [DataRow("selection")]
@@ -1902,7 +2259,7 @@ public sealed class ProjectWorkflowViewModelTests
 
     private sealed class Fixture : IDisposable
     {
-        private Fixture(string root, bool debugCase)
+        private Fixture(string root, bool debugCase, MtpServerModeTestService? realMtpService)
         {
             Root = root;
             FirstProject = Path.Combine(root, "first", "App.csproj");
@@ -1946,6 +2303,9 @@ public sealed class ProjectWorkflowViewModelTests
                 File.WriteAllText(source, string.Empty);
                 document.Load(source, string.Empty);
             }
+            ITestDiscoveryService mtpDiscovery = realMtpService ?? MtpDiscovery;
+            ITestCaseExecutionService mtpCaseExecution = realMtpService ?? MtpCaseExecution;
+            IMtpProjectTestExecutionService mtpProjectExecution = realMtpService ?? MtpProjectExecution;
             EditorWorkflow workflow = new(document, new DesignEditorFileDialogService(), new DesignTextDocumentStorageService());
             ViewModel = new MainWindowViewModel(
                 new AvaloniaEditorComponent(workflow, new EditorViewModel(workflow), debugCase ? new EditorTextArea() : null!),
@@ -1962,9 +2322,9 @@ public sealed class ProjectWorkflowViewModelTests
                 projectRuntimeBuilder: RuntimeBuilder,
                 testDiscoveryService: Discovery,
                 testCaseExecutionService: CaseExecution,
-                mtpTestService: MtpDiscovery,
-                mtpCaseExecutionService: MtpCaseExecution,
-                mtpProjectExecutionService: MtpProjectExecution);
+                mtpTestService: mtpDiscovery,
+                mtpCaseExecutionService: mtpCaseExecution,
+                mtpProjectExecutionService: mtpProjectExecution);
         }
 
         public string Root { get; }
@@ -1984,11 +2344,15 @@ public sealed class ProjectWorkflowViewModelTests
         public IMtpProjectTestExecutionService MtpProjectExecution { get; }
         public MainWindowViewModel ViewModel { get; }
 
-        public static async Task<Fixture> CreateAsync(bool useOutputDirectory = false, bool debugCase = false)
+        public static async Task<Fixture> CreateAsync(
+            bool useOutputDirectory = false,
+            bool debugCase = false,
+            MtpServerModeTestService? realMtpService = null,
+            string? rootParent = null)
         {
-            string root = Path.Combine(useOutputDirectory ? AppContext.BaseDirectory : Path.GetTempPath(), $"AA98_WorkflowTests_{Guid.NewGuid():N}");
+            string root = Path.Combine(rootParent ?? (useOutputDirectory ? AppContext.BaseDirectory : Path.GetTempPath()), $"AA98_WorkflowTests_{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
-            Fixture fixture = new(root, debugCase);
+            Fixture fixture = new(root, debugCase, realMtpService);
             await fixture.ViewModel.OpenWorkspaceFileAsync(fixture.Solution);
             return fixture;
         }
