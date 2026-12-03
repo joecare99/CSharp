@@ -732,8 +732,9 @@ Transcript: `tools/ReleaseAcceptance/linux-net10-fullsuite-svnfix-20261202.log`.
 The owned root was removed after Linux process and open-file checks found no
 users, and absence was verified. The Linux net10 solution test gate now passes
 for the captured code/config inventory; this does not establish a whole-repo
-immutable snapshot or a full release pass. Linux net8/net9, physical
-accessibility and Windows DAP gates remain open, and the previous Windows
+immutable snapshot or a full release pass. Linux net8/net9 and physical
+accessibility remain open. The narrower Windows Workbench project-debug smoke
+has since passed with a checksum-verified adapter; the previous Windows
 full-suite result still has no source inventory.
 
 ### Linux path acceptance follow-up (2026-12-02)
@@ -846,8 +847,9 @@ visible; no warning suppression was added. The TRX and evidence details are in
 does not close Linux, physical accessibility, or full-solution acceptance.
 
 These focused results do not close the broader release gates: net8/net9 test
-execution, Windows DAP, physical accessibility, and integrated RAD acceptance
-remain separate.
+execution, physical accessibility, and integrated RAD acceptance remain
+separate. The narrower Windows Workbench project-debug smoke has since passed;
+it does not close the full platform/runtime matrix.
 
 ### Debugger event subscriber isolation (2026-12-02)
 
@@ -925,8 +927,9 @@ target processes remained; `/tmp` returned to 0% usage. The successful Linux
 restore/build, together with the separate MTP full-project fixture run,
 exercises the external `Workbench.Builder.Core` path in the current
 `IsolatedArtifacts.props` configuration. These are focused component/test
-graph checks, not full-solution, Windows-DAP, or physical accessibility
-acceptance. Evidence: `tools\ReleaseAcceptance\debug-pid-linux-20261203`.
+graph checks, not full-solution or physical accessibility acceptance. The
+separate Windows Workbench project-debug smoke is documented independently.
+Evidence: `tools\ReleaseAcceptance\debug-pid-linux-20261203`.
 
 ### Multi-file partial-commit rollback regression (2026-12-02)
 
@@ -1253,3 +1256,79 @@ the passing retry SHA-256 is
 The Windows Workbench project-launch smoke passes, and both owned smoke roots
 are now absent. Physical accessibility, the platform matrix, and overall
 release gates remain separate.
+
+### WSLg Workbench architecture smoke; physical input remains blocked (2026-12-03)
+
+The full Workbench architecture smoke passed on WSLg/Linux with .NET SDK
+10.0.404 and Windows 10 Pro 19045/.NET SDK 11.0.100, including the standalone
+designer host, safe image-preview checks, and screenshot capture. A first
+Linux run exposed only a stale test expectation:
+the smoke expected `not loaded`, while the existing safe preview fallback says
+`unavailable`. The harness assertion was aligned with the actual fallback;
+product behavior was not changed. Three unchecked Avalonia lifetime casts in
+the smoke harness were also replaced with type checks. The initial Windows
+invocation through `C:\Projekte` stopped before opening the app because that
+path is a junction and the configuration safety guard rejects reparse-point
+ancestors. The same smoke passed when run from the physical `D:\Projekte`
+checkout.
+
+Both passing retries exited 0 with 22 existing NU1701 warnings and two
+net8/net9 framework-support notices each. They emitted no AVA2003 warnings. A
+whitespace verification also reported existing unrelated formatting at
+`Program.cs:2070` and `Program.cs:2794-2807`; those regions were not changed.
+The passing log, failed assertion transcript, source hash, command, and
+environment are recorded in
+`tools/ReleaseAcceptance/linux-workbench-smokes-20261203/workbench-architecture-smoke-20261203.md`.
+
+The separate real Windows binding workflow was not physically exercised:
+genuine mouse/keyboard input was unavailable. Programmatic WSLg actions do not
+close the physical-input or accessibility gate; evidence and limitation are
+recorded in
+`tools/ReleaseAcceptance/linux-workbench-smokes-20261203/linux-workbench-smokes-20261203-0200-84671c27.md`.
+
+### Real MTP fixture through Workbench workflow (2026-12-03)
+
+A focused Windows/net10 integration drove a real MTP fixture through the
+actual `MainWindowViewModel` and `MtpServerModeTestService`; **1/1 passed**.
+It confirms VSTest remains default, MTP is explicit opt-in, discovery,
+selected-case and unfiltered project runs route through Workbench and propagate
+results/status, and MTP cases are rejected for debugging. No product change was
+needed. The isolated test build retained 28 unsuppressed warnings, and the
+targeted whitespace check passed. Exact command, warning details, hashes and
+scope limits are recorded in
+`tools/ReleaseAcceptance/mtp-workbench-integration-20261203/README.md`.
+
+### Real MTP Workbench cancellation (2026-12-03)
+
+The real-fixture cancellation path through the Workbench passed **1/1** on
+Windows/net10 and **1/1** on WSL Linux/net10. No product-code changes were
+needed. Each isolated build retained 26 unsuppressed NU1701 and two
+net8/net9 framework-support warnings; targeted formatting passed with a
+workspace-load warning. Owned artifact roots were removed after process
+checks. Exact commands, logs, hashes and cleanup evidence are recorded in
+`tools/ReleaseAcceptance/mtp-workbench-cancellation-20261203/README.md`.
+This focused result does not establish general adapter, debugger or release
+acceptance.
+
+### Real test-debug abort and Workbench cancellation (2026-12-03)
+
+The real selected-test VSTest/NetCoreDbg abort returned
+`OperationCanceledException`; Workbench mapped it to canceled status. The
+combined integration run passed **3/3**, the controlled VSTest Error baseline
+passed **1/1**, and Workbench cancellation-context tests passed **5/5**. The
+combined build retained 28 unsuppressed warnings (26 NU1701 and two
+net8/net9 framework-support notices); the targeted format check passed with
+one workspace-load warning. A focused regression test was added, but no
+product code changed.
+
+Post-abort VSTest Error callbacks remain unobservable at the consumer: known
+hosts are terminated before asynchronous `AbortTestRun`, and the cancellation
+path exits before the run result reaches Workbench. This does not demonstrate
+Error delivery after an abort. A task-owned VBCSCompiler analyzer-cache
+directory at
+`D:\Projekte\CSharp\Temp\debug-real-abort-20261203\temp\VBCSCompiler`
+remains with 34 files after a targeted cleanup retry: no non-self process
+command line referenced the path, but deletion was denied for an analyzer DLL.
+No process was terminated and no handle owner was identified. Exact commands,
+test identities, warnings, and retained evidence are recorded in
+`tools/ReleaseAcceptance/debug-real-abort-20261203/README.md`.

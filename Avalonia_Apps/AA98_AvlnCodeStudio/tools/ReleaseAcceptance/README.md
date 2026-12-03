@@ -284,10 +284,12 @@ not a pass.
   a net10.0 test run through the Linux wrapper. Warnings included existing
   NU1701 and net8/net9 framework-support notices. An earlier isolated
   test-project compilation reported 84 missing-reference/type errors and ran
-  0 tests; the cause is unproven. This focused result does not establish
-  full-project or release acceptance. VSTest remains the default and MTP is
-  explicit opt-in; only discovery and selected-case execution are supported.
-  MTP debugging and full-project execution are not established.
+  0 tests; the cause is unproven. At that point this focused result did not
+  establish full-project or release acceptance, and only discovery and
+  selected-case execution had been verified. VSTest remains the default and
+  MTP is explicit opt-in. The later full-project and Workbench results below
+  supersede that narrow feature-status statement; MTP debugging and general
+  release acceptance remain unestablished.
 - On December 3, 2026, the real
   `RealMtpFixture_DiscoversRunsSelectedCaseAndWholeProject` integration passed
   1/1 on WSL Ubuntu 26.04.1/.NET SDK 10.0.404. This exercises MTP discovery,
@@ -298,6 +300,38 @@ not a pass.
   Logs, TRX, and hashes are in
   `mtp-linux-full-project-20261203`. This is a focused real fixture, not
   general MTP/runtime, debugger, or release acceptance.
+- On December 3, 2026, a real MTP fixture was also run through the actual
+  Workbench `MainWindowViewModel` workflow on Windows/net10: **1/1 passed**.
+  The integration verifies VSTest remains the default, MTP requires explicit
+  opt-in, discovery and selected-case/project execution route correctly, test
+  results/status reach the Workbench, and MTP cases cannot be debugged. No
+  product-code change was needed; the isolated build showed 28 unsuppressed
+  warnings. Targeted formatting passed. Commands, warning inventory, hashes,
+  and limits are in
+  `mtp-workbench-integration-20261203\README.md`. This is focused Workbench
+  integration evidence, not MTP debugging or release acceptance.
+- The real Workbench MTP cancellation path passed **1/1** on Windows/net10 and
+  **1/1** on WSL Linux/net10. No product-code change was needed. Both builds
+  retained 26 unsuppressed NU1701 and two net8/net9 framework-support warnings;
+  the targeted format check passed with a workspace-load warning. Owned
+  artifact roots were removed after process checks. Exact commands, logs,
+  hashes, and cleanup evidence are in
+  `mtp-workbench-cancellation-20261203\README.md`. This does not establish
+  general adapter, debugger, or release acceptance.
+- The real selected-test debug-abort path returned
+  `OperationCanceledException`; Workbench correctly maps it to canceled status.
+  A combined run passed **3/3**, the controlled Error baseline **1/1**, and
+  Workbench cancellation-context tests **5/5**. A focused regression test was
+  added; no product code changed. The 28 combined-build warnings remain
+  unsuppressed (26 NU1701 and two net8/net9 framework-support notices);
+  targeted formatting passed with one workspace-load warning. This does not
+  establish delivery of post-abort VSTest Error callbacks: hosts terminate
+  before asynchronous `AbortTestRun`, and cancellation exits before the result
+  reaches Workbench. A task-owned VBCSCompiler analyzer-cache directory remains
+  with 34 files after a targeted cleanup retry: no non-self process command
+  line referenced the path, but deletion was denied for an analyzer DLL. No
+  process was terminated and no handle owner was identified. Commands and full
+  evidence are in `debug-real-abort-20261203\README.md`.
 - The unfiltered net10 solution reruns on December 1, 2026 did not pass:
   Windows 10.0.19045 / SDK 11.0.100 reported 1,262 passed, 28 failed and
   16 skipped; WSL Ubuntu 26.04.1 / SDK 10.0.404 reported 1,279 passed,
@@ -382,8 +416,9 @@ not a pass.
   framework-support notices remain. The root was removed after process/open-
   file checks. Transcript: `linux-net10-fullsuite-svnfix-20261202.log`.
   Linux net10 solution tests pass for the captured code/config inventory;
-  Linux net8/net9, Windows DAP, physical accessibility and overall release
-  acceptance remain open.
+  Linux net8/net9, physical accessibility and overall release acceptance
+  remain open. The narrower Windows Workbench project-debug smoke passed with
+  a checksum-verified adapter; that does not close the platform/runtime matrix.
 - Linux net8.0/net9.0 remain unverified; this WSL installation currently has
   only .NET 10 runtimes.
 - A focused Linux/net10 AXAML Path-preview rerun completed on WSL Ubuntu 26.04
@@ -432,6 +467,25 @@ not a pass.
   This complements the Windows component attach and Linux project-launch
   smokes, but does not close the full Windows/Linux Release or accessibility
   gates.
+- On December 3, 2026, the full WSLg/Linux .NET 10 `WorkbenchArchitectureSmoke`
+  passed with exit 0, including the Workbench and standalone designer host.
+  The matching Windows 10 Pro 19045/.NET SDK 11.0.100 rerun also passed from
+  the physical `D:\Projekte` workspace path.
+  The first run exposed a stale smoke assertion (`not loaded` versus the
+  existing `unavailable` fallback); the harness assertion was corrected without
+  changing product behavior. Three unchecked Avalonia lifetime casts were
+  replaced with type checks. The retry retained 22 NU1701 and two net8/net9
+  framework-support warnings on each platform, with no AVA2003 warnings. The
+  `C:\Projekte` junction-path attempt was rejected by the configuration safety
+  guard; rerunning from the physical path passed. Transcript and hashes
+  are in `linux-workbench-smokes-20261203\workbench-architecture-smoke-20261203.md`.
+  This is programmatic UI evidence, not physical input or accessibility
+  acceptance.
+- The requested physical Windows Workbench binding acceptance was not
+  performed: genuine physical mouse/keyboard input was unavailable. The
+  programmatic WSLg smoke is supplemental only; physical binding and
+  accessibility acceptance remain open. See
+  `linux-workbench-smokes-20261203\linux-workbench-smokes-20261203-0200-84671c27.md`.
 - Workbench and standalone host smokes use programmatic UI interaction. Perform
   and record physical keyboard and screen-reader acceptance separately.
 - Launch profiles remain read-only and are not loaded or executed by these
