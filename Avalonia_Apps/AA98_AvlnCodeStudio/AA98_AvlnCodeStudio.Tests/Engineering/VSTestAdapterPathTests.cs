@@ -84,4 +84,5 @@ public sealed class VSTestAdapterPathTests
             Directory.Delete(root, recursive: true);
         }
     }
+
 }
