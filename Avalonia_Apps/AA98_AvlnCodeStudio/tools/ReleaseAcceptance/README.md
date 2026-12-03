@@ -415,7 +415,18 @@ not a pass.
   `Workbench.Builder.Core.Tests` net10 suite passed **108/0/0** and the net11
   `Workbench.Builder.Core` build passed with zero warnings. The focused
   workspace test log and builder test log emitted no compiler/build warnings.
-  The full solution suite and Linux were not rerun after alignment.
+  At that point neither full solution suite nor Linux had been rerun after
+  alignment. A subsequent Windows net10 solution run passed **1,321/0/16**
+  across seven projects, exit 0, with six unsuppressed warning lines (four
+  NU1701 and two target-support notices). Its source manifest was unchanged
+  within its documented scope. Evidence:
+  `fleet-post-alignment-windows-suite-20261203-1610-r1\README.md`.
+  This Windows suite predates the subsequent credential-ID Unicode fix; that
+  fix has focused component evidence in
+  `credential-id-unicode-20261203\README.md`, not a new full solution run.
+  The Linux post-alignment suite was not run: its external temporary roots
+  could not be created under the agent's execution restrictions. Preflight:
+  `fleet-post-alignment-linux-suite-20261203-84671c27-preflight\README.md`.
   The builder test used `dotnet-isolated.ps1 test` on
   `Workbench.Builder.Core.Tests.csproj` with `--framework net10.0
   --disable-build-servers --nologo`, writing transcript and TRX to
@@ -426,6 +437,9 @@ not a pass.
   Exact invocation:
 
   ```powershell
+  $root = 'D:\Projekte\CSharp\Temp\workbench-builder-core-tests-post-alignment-20261203'
+  $env:TEMP = $root
+  $env:TMP = $root
   & 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\tools\build\dotnet-isolated.ps1' test `
     'D:\Projekte\CSharp\CSharpBible\Data\Workbench.Builder\Workbench.Builder.Core.Tests\Workbench.Builder.Core.Tests.csproj' `
     --framework net10.0 --disable-build-servers --nologo `

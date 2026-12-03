@@ -1492,6 +1492,9 @@ Verification on Windows SDK 11.0.100:
   Exact invocation:
 
   ```powershell
+  $root = 'D:\Projekte\CSharp\Temp\workbench-builder-core-tests-post-alignment-20261203'
+  $env:TEMP = $root
+  $env:TMP = $root
   & 'D:\Projekte\CSharp\Avalonia_Apps\AA98_AvlnCodeStudio\tools\build\dotnet-isolated.ps1' test `
     'D:\Projekte\CSharp\CSharpBible\Data\Workbench.Builder\Workbench.Builder.Core.Tests\Workbench.Builder.Core.Tests.csproj' `
     --framework net10.0 --disable-build-servers --nologo `
@@ -1511,5 +1514,24 @@ Verification on Windows SDK 11.0.100:
 
 Exact logs and TRX are retained under
 `tools/ReleaseAcceptance/fleet-msbuild-warning-alignment-20261203`. This was a
-focused package/build validation, not a post-change full-suite or Linux
-acceptance run; prior full-suite results are not reclassified.
+focused package/build validation. A subsequent Windows net10 full solution run
+passed **1,321, failed 0, skipped 16**, exit 0, across seven projects; its six
+unsuppressed warning lines comprised four NU1701 and two target-support
+notices. The selected 966-file input manifest was unchanged. Command, scope,
+logs and TRX hashes:
+`tools\ReleaseAcceptance\fleet-post-alignment-windows-suite-20261203-1610-r1\README.md`.
+The post-alignment Linux full suite was not run because the agent's execution
+restrictions prohibited creating the required external temporary roots;
+preflight is in
+`tools\ReleaseAcceptance\fleet-post-alignment-linux-suite-20261203-84671c27-preflight\README.md`.
+The earlier Linux pass predates alignment and is not reclassified.
+
+After the Windows full-suite run, credential ID validation was tightened to
+reject malformed UTF-16 segments: the Windows and Linux providers otherwise
+encode distinct malformed identifiers using the same replacement characters.
+Valid Unicode identifiers retain their existing storage names; invalid IDs
+are rejected without automatic migration. The regression failed before the
+fix; afterward the Windows net10 secrets component suite passed 20/0/4 with
+no warning diagnostics, and the changed-file whitespace check passed. See
+`tools\ReleaseAcceptance\credential-id-unicode-20261203\README.md`.
+Neither the full solution nor Linux was rerun for this later change.
