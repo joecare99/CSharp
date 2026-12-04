@@ -819,19 +819,67 @@ public sealed class EncryptedFileCredentialProvider : ICredentialProvider, IDisp
             throw new FileNotFoundException("The encrypted vault has not been initialized.", _vaultPath);
         }
 
-        if (file.Length > MaximumVaultBytes)
+        long length = file.Length;
+        if (length > MaximumVaultBytes)
         {
             throw new InvalidDataException("The vault file exceeds the supported size limit.");
         }
 
-        byte[] bytes = File.ReadAllBytes(_vaultPath);
-        if (bytes.Length > MaximumVaultBytes)
-        {
-            CryptographicOperations.ZeroMemory(bytes);
-            throw new InvalidDataException("The vault file exceeds the supported size limit.");
-        }
+        using FileStream stream = File.OpenRead(_vaultPath);
+        return ReadBoundedVaultStream(stream, (int)length);
+    }
 
-        return bytes;
+    internal static byte[] ReadBoundedVaultStream(Stream stream, int initialLength)
+    {
+        byte[] buffer = new byte[Math.Max(1, Math.Min(initialLength, MaximumVaultBytes))];
+        int count = 0;
+        try
+        {
+            while (true)
+            {
+                if (count == buffer.Length)
+                {
+                    int next = stream.ReadByte();
+                    if (next < 0)
+                    {
+                        break;
+                    }
+
+                    if (count == MaximumVaultBytes)
+                    {
+                        throw new InvalidDataException("The vault file exceeds the supported size limit.");
+                    }
+
+                    byte[] larger = new byte[Math.Min(MaximumVaultBytes, Math.Max(count + 1, count * 2))];
+                    buffer.CopyTo(larger, 0);
+                    CryptographicOperations.ZeroMemory(buffer);
+                    buffer = larger;
+                    buffer[count++] = (byte)next;
+                    continue;
+                }
+
+                int read = stream.Read(buffer, count, buffer.Length - count);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                count += read;
+            }
+
+            if (count == buffer.Length)
+            {
+                byte[] result = buffer;
+                buffer = Array.Empty<byte>();
+                return result;
+            }
+
+            return buffer.AsSpan(0, count).ToArray();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+        }
     }
 
     private async Task<byte[]> WriteDocumentAsync(
