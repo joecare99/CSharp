@@ -54,8 +54,13 @@ public sealed class AxamlMvvmGenerator
             throw new InvalidDataException("AXAML already declares a different x:DataType; it was not replaced.");
         }
 
-        if (root.Attribute("DataContext") is not null
-            || root.Elements().Any(element => element.Name.LocalName == "DataContext"))
+        if (root.Attributes().Any(static attribute =>
+                !attribute.IsNamespaceDeclaration
+                && (attribute.Name.LocalName == "DataContext"
+                    || attribute.Name.LocalName.EndsWith(".DataContext", StringComparison.Ordinal)))
+            || root.Elements().Any(static element =>
+                element.Name.LocalName == "DataContext"
+                || element.Name.LocalName.EndsWith(".DataContext", StringComparison.Ordinal)))
         {
             throw new InvalidDataException(
                 "AXAML already defines DataContext. The generator will not replace existing runtime wiring.");
@@ -111,7 +116,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("Text", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("Text", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(
                     propertyName,
                     "string?",
@@ -121,7 +126,7 @@ public sealed class AxamlMvvmGenerator
             {
                 if (element.Attribute("Text") is not null)
                 {
-                    if (TryGetBindingPath((string?)element.Attribute("Text"), out _))
+                    if (TryGetBindingPath((string?)element.Attribute("Text"), element, out _))
                     {
                         continue;
                     }
@@ -141,7 +146,7 @@ public sealed class AxamlMvvmGenerator
                 string initialValue = (string?)element.Attribute("Text") ?? string.Empty;
                 element.SetAttributeValue(
                     "Text",
-                    $"{{Binding {propertyName}, Mode=TwoWay}}");
+                    CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(
                     propertyName,
                     "string",
@@ -161,7 +166,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("Text", $"{{Binding {propertyName}, Mode=OneWay}}");
+                element.SetAttributeValue("Text", CreateBindingMarkup(element, propertyName, "OneWay"));
                 properties.Add(new GeneratedProperty(
                     propertyName,
                     "string",
@@ -192,7 +197,7 @@ public sealed class AxamlMvvmGenerator
 
                 element.SetAttributeValue(
                     "IsChecked",
-                    $"{{Binding {propertyName}, Mode=TwoWay}}");
+                    CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(
                     propertyName,
                     "bool?",
@@ -231,7 +236,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("Value", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("Value", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(propertyName, "decimal?", initialLiteral));
             }
             else if (element.Name.LocalName == "Slider")
@@ -265,7 +270,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("Value", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("Value", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(propertyName, "double", initialLiteral));
             }
             else if (element.Name.LocalName is "ComboBox" or "TabControl")
@@ -306,7 +311,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("SelectedIndex", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("SelectedIndex", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(propertyName, "int", initialLiteral));
             }
             else if (element.Name.LocalName is "DatePicker" or "CalendarDatePicker")
@@ -338,7 +343,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("SelectedDate", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("SelectedDate", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(
                     propertyName,
                     controlType == "DatePicker" ? "global::System.DateTimeOffset?" : "global::System.DateTime?",
@@ -371,7 +376,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("SelectedTime", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("SelectedTime", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(propertyName, "global::System.TimeSpan?", initialLiteral));
             }
             else if (element.Name.LocalName == "Calendar")
@@ -401,7 +406,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"More than one named control maps to '{propertyName}'.");
                 }
 
-                element.SetAttributeValue("SelectedDate", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("SelectedDate", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(propertyName, "global::System.DateTime?", initialLiteral));
             }
             else if (element.Name.LocalName == "ColorPicker")
@@ -427,7 +432,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"Generated color '{propertyName}' conflicts with another ViewModel member.");
                 }
 
-                element.SetAttributeValue("Color", $"{{Binding {propertyName}, Mode=TwoWay}}");
+                element.SetAttributeValue("Color", CreateBindingMarkup(element, propertyName, "TwoWay"));
                 properties.Add(new GeneratedProperty(propertyName, "global::Avalonia.Media.Color", initialLiteral));
             }
 
@@ -472,7 +477,7 @@ public sealed class AxamlMvvmGenerator
                     throw new InvalidDataException($"Generated command '{commandName}' conflicts with another ViewModel member.");
                 }
 
-                element.SetAttributeValue("Command", $"{{Binding {commandPropertyName}}}");
+                element.SetAttributeValue("Command", CreateBindingMarkup(element, commandPropertyName));
                 commands.Add(new GeneratedCommand(commandName, commandParameter is not null));
             }
         }
@@ -541,6 +546,14 @@ public sealed class AxamlMvvmGenerator
         }
     }
 
+    private static string CreateBindingMarkup(XElement element, string memberName, string? mode = null)
+    {
+        string? prefix = element.GetPrefixOfNamespace(s_avaloniaNamespace);
+        string bindingType = string.IsNullOrEmpty(prefix) ? "Binding" : $"{prefix}:Binding";
+        string options = string.IsNullOrEmpty(mode) ? string.Empty : $", Mode={mode}";
+        return $"{{{bindingType} {memberName}{options}}}";
+    }
+
     private static bool IsGeneratedViewModelDataType(
         XElement root,
         string value,
@@ -568,9 +581,10 @@ public sealed class AxamlMvvmGenerator
         XNamespace targetNamespace = $"using:{viewModelNamespace}";
         foreach (XAttribute attribute in root.Attributes().Where(static attribute => attribute.IsNamespaceDeclaration))
         {
-            if (attribute.Value == targetNamespace.NamespaceName)
+            if (attribute.Value == targetNamespace.NamespaceName
+                && attribute.Name.LocalName != "xmlns")
             {
-                return attribute.Name.LocalName == "xmlns" ? string.Empty : attribute.Name.LocalName;
+                return attribute.Name.LocalName;
             }
         }
 
@@ -632,10 +646,11 @@ public sealed class AxamlMvvmGenerator
         return source.ToString();
     }
 
-    private static bool TryGetBindingPath(string? value, out string path)
+    private static bool TryGetBindingPath(string? value, XElement element, out string path)
     {
         path = string.Empty;
-        if (value is null || !AxamlBindingMarkup.IsBindingExpression(value))
+        Func<string, string?> namespaceResolver = AxamlBindingMarkup.CreateNamespaceResolver(element);
+        if (value is null || !AxamlBindingMarkup.IsBindingExpression(value, namespaceResolver))
         {
             return false;
         }
@@ -643,7 +658,7 @@ public sealed class AxamlMvvmGenerator
         string expression = value.Trim();
         int end = expression.EndsWith('}') ? expression.Length - 1 : expression.Length;
         string body = expression[1..end].Trim();
-        body = body[AxamlBindingMarkup.GetBindingKeywordLength(body.AsSpan())..].Trim();
+        body = body[AxamlBindingMarkup.GetBindingKeywordLength(body.AsSpan(), namespaceResolver)..].Trim();
         int separator = body.IndexOf(',');
         path = (separator < 0 ? body : body[..separator]).Trim();
         if (path.StartsWith("Path=", StringComparison.Ordinal))

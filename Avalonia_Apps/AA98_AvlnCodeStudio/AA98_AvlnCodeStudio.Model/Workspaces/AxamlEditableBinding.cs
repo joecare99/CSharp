@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace AA98_AvlnCodeStudio.Model.Workspaces;
@@ -10,6 +11,38 @@ public static class AxamlEditableBinding
         out AxamlBindingMode bindingMode,
         out AxamlBindingUpdateSourceTrigger updateSourceTrigger)
     {
+        return ReadPathCore(expression, out bindingMode, out updateSourceTrigger, namespaceResolver: null);
+    }
+
+    public static string? ReadPath(
+        string? expression,
+        out AxamlBindingMode bindingMode,
+        out AxamlBindingUpdateSourceTrigger updateSourceTrigger,
+        IReadOnlyDictionary<string, string>? namespaceBindings)
+    {
+        Func<string, string?>? namespaceResolver = namespaceBindings is null
+            ? null
+            : prefix => namespaceBindings.TryGetValue(prefix, out string? namespaceName)
+                ? namespaceName
+                : null;
+        return ReadPathCore(expression, out bindingMode, out updateSourceTrigger, namespaceResolver);
+    }
+
+    internal static string? ReadPath(
+        string? expression,
+        out AxamlBindingMode bindingMode,
+        out AxamlBindingUpdateSourceTrigger updateSourceTrigger,
+        Func<string, string?> namespaceResolver)
+    {
+        return ReadPathCore(expression, out bindingMode, out updateSourceTrigger, namespaceResolver);
+    }
+
+    private static string? ReadPathCore(
+        string? expression,
+        out AxamlBindingMode bindingMode,
+        out AxamlBindingUpdateSourceTrigger updateSourceTrigger,
+        Func<string, string?>? namespaceResolver)
+    {
         bindingMode = AxamlBindingMode.Default;
         updateSourceTrigger = AxamlBindingUpdateSourceTrigger.Default;
         if (string.IsNullOrWhiteSpace(expression))
@@ -18,21 +51,20 @@ public static class AxamlEditableBinding
         }
 
         string value = expression.Trim();
-        string? kind = new[] { "Binding", "CompiledBinding", "ReflectionBinding" }
-            .FirstOrDefault(name => value.StartsWith("{" + name, StringComparison.Ordinal)
-                && value.Length > name.Length + 1
-                && (char.IsWhiteSpace(value[name.Length + 1]) || value[name.Length + 1] == ','));
-        string extensionName = "{" + kind;
-        if (kind is null
-            || !value.EndsWith('}')
-            || value.Length > extensionName.Length
-                && !char.IsWhiteSpace(value[extensionName.Length])
-                && value[extensionName.Length] != ',')
+        if (value.Length < 3 || value[0] != '{' || char.IsWhiteSpace(value[1]) || !value.EndsWith('}'))
         {
             return null;
         }
 
-        string arguments = value[extensionName.Length..^1].Trim();
+        int bodyStart = 1;
+        ReadOnlySpan<char> body = value.AsSpan(bodyStart, value.Length - bodyStart - 1);
+        int keywordLength = AxamlBindingMarkup.GetBindingKeywordLength(body, namespaceResolver);
+        if (keywordLength == 0)
+        {
+            return null;
+        }
+
+        string arguments = value[(bodyStart + keywordLength)..^1].Trim();
         if (arguments.StartsWith(','))
         {
             arguments = arguments[1..];

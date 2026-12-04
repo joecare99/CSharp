@@ -43,6 +43,12 @@ public sealed class AxamlMvvmBindingAnalyzer
                 continue;
             }
 
+            if (AxamlBindingMarkup.IsBindingObject(element))
+            {
+                throw new InvalidDataException(
+                    $"The Avalonia {element.Name.LocalName} object element cannot be planned safely; use a supported binding expression instead.");
+            }
+
             if (element.Name.Namespace != s_avaloniaNamespace)
             {
                 continue;
@@ -57,12 +63,14 @@ public sealed class AxamlMvvmBindingAnalyzer
             foreach (AxamlBindablePropertyCapability bindableProperty in capability.BindableProperties)
             {
                 XAttribute? attribute = element.Attribute(bindableProperty.Name);
-                if (attribute is null || !TryReadBindingPath(attribute.Value, out string bindingPath))
+                Func<string, string?> namespaceResolver = AxamlBindingMarkup.CreateNamespaceResolver(element);
+                if (attribute is null
+                    || !TryReadBindingPath(attribute.Value, namespaceResolver, out string bindingPath))
                 {
                     continue;
                 }
 
-                if (AxamlBindingMarkup.HasExplicitSource(attribute.Value))
+                if (AxamlBindingMarkup.HasExplicitSource(attribute.Value, namespaceResolver))
                 {
                     throw new InvalidDataException(
                         $"Binding on {controlName}.{bindableProperty.Name} has an explicit source and cannot be planned as a ViewModel member.");
@@ -130,10 +138,13 @@ public sealed class AxamlMvvmBindingAnalyzer
         return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
     }
 
-    private static bool TryReadBindingPath(string value, out string path)
+    private static bool TryReadBindingPath(
+        string value,
+        Func<string, string?> namespaceResolver,
+        out string path)
     {
         path = string.Empty;
-        if (AxamlEditableBinding.ReadPath(value, out _, out _) is { } editablePath)
+        if (AxamlEditableBinding.ReadPath(value, out _, out _, namespaceResolver) is { } editablePath)
         {
             path = editablePath;
             return true;
@@ -146,7 +157,7 @@ public sealed class AxamlMvvmBindingAnalyzer
         }
 
         ReadOnlySpan<char> body = expression[1..].TrimStart();
-        int keywordLength = AxamlBindingMarkup.GetBindingKeywordLength(body);
+        int keywordLength = AxamlBindingMarkup.GetBindingKeywordLength(body, namespaceResolver);
         if (keywordLength == 0)
         {
             return false;
@@ -182,16 +193,41 @@ public sealed class AxamlMvvmBindingAnalyzer
 
 internal static class AxamlBindingMarkup
 {
+    private const string AvaloniaNamespace = "https://github.com/avaloniaui";
+
     public static bool ContainsBindingExpression(XElement element)
     {
-        return element.DescendantsAndSelf()
-            .SelectMany(static descendant => descendant.Attributes())
-            .Any(static attribute => !attribute.IsNamespaceDeclaration && IsBindingExpression(attribute.Value))
-            || element.DescendantNodes().OfType<XText>()
-                .Any(static text => IsBindingExpression(text.Value));
+        foreach (XElement descendant in element.DescendantsAndSelf())
+        {
+            Func<string, string?> namespaceResolver = CreateNamespaceResolver(descendant);
+            if (IsBindingObject(descendant)
+                || descendant.Attributes().Any(attribute =>
+                    !attribute.IsNamespaceDeclaration
+                    && IsBindingExpression(attribute.Value, namespaceResolver))
+                || descendant.Nodes().OfType<XText>()
+                    .Any(text => IsBindingExpression(text.Value, namespaceResolver)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    public static bool IsBindingExpression(string value)
+    public static bool IsBindingObject(XElement element)
+    {
+        return element.Name.NamespaceName == AvaloniaNamespace
+            && element.Name.LocalName is "Binding" or "CompiledBinding" or "ReflectionBinding";
+    }
+
+    public static Func<string, string?> CreateNamespaceResolver(XElement element)
+    {
+        return prefix => prefix.Length == 0
+            ? element.GetDefaultNamespace().NamespaceName
+            : element.GetNamespaceOfPrefix(prefix)?.NamespaceName;
+    }
+
+    public static bool IsBindingExpression(string value, Func<string, string?>? namespaceResolver = null)
     {
         ReadOnlySpan<char> expression = value.AsSpan().Trim();
         if (expression.Length < 2 || expression[0] != '{')
@@ -200,28 +236,65 @@ internal static class AxamlBindingMarkup
         }
 
         ReadOnlySpan<char> body = expression[1..].TrimStart();
-        return GetBindingKeywordLength(body) != 0;
+        return GetBindingKeywordLength(body, namespaceResolver) != 0;
     }
 
-    public static int GetBindingKeywordLength(ReadOnlySpan<char> body)
+    public static int GetBindingKeywordLength(
+        ReadOnlySpan<char> body,
+        Func<string, string?>? namespaceResolver = null)
     {
+        int tokenEnd = 0;
+        while (tokenEnd < body.Length
+            && !char.IsWhiteSpace(body[tokenEnd])
+            && body[tokenEnd] is not ',' and not '}')
+        {
+            tokenEnd++;
+        }
+
+        ReadOnlySpan<char> token = body[..tokenEnd];
+        int separator = token.IndexOf(':');
+        int prefixLength = 0;
+        ReadOnlySpan<char> keywordBody = body;
+        if (separator >= 0)
+        {
+            if (separator == 0
+                || token[(separator + 1)..].IndexOf(':') >= 0
+                || namespaceResolver is null
+                || !string.Equals(
+                    namespaceResolver(token[..separator].ToString()),
+                    AvaloniaNamespace,
+                    StringComparison.Ordinal))
+            {
+                return 0;
+            }
+
+            prefixLength = separator + 1;
+            keywordBody = body[prefixLength..];
+        }
+        else if (namespaceResolver is not null
+            && namespaceResolver(string.Empty) is { Length: > 0 } defaultNamespace
+            && !string.Equals(defaultNamespace, AvaloniaNamespace, StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
         foreach (string keyword in new[] { "Binding", "CompiledBinding", "ReflectionBinding" })
         {
-            if (body.StartsWith(keyword, StringComparison.Ordinal)
-                && (body.Length == keyword.Length
-                    || char.IsWhiteSpace(body[keyword.Length])
-                    || body[keyword.Length] is ',' or '}'))
+            if (keywordBody.StartsWith(keyword, StringComparison.Ordinal)
+                && (keywordBody.Length == keyword.Length
+                    || char.IsWhiteSpace(keywordBody[keyword.Length])
+                    || keywordBody[keyword.Length] is ',' or '}'))
             {
-                return keyword.Length;
+                return prefixLength + keyword.Length;
             }
         }
 
         return 0;
     }
 
-    public static bool HasExplicitSource(string value)
+    public static bool HasExplicitSource(string value, Func<string, string?>? namespaceResolver = null)
     {
-        if (!IsBindingExpression(value))
+        if (!IsBindingExpression(value, namespaceResolver))
         {
             return false;
         }
@@ -229,7 +302,7 @@ internal static class AxamlBindingMarkup
         string expression = value.Trim();
         int end = expression.EndsWith('}') ? expression.Length - 1 : expression.Length;
         string body = expression[1..end].Trim();
-        body = body[GetBindingKeywordLength(body.AsSpan())..].Trim();
+        body = body[GetBindingKeywordLength(body.AsSpan(), namespaceResolver)..].Trim();
         string[] options = body.Split(',');
         return options.Skip(1).Any(static option =>
         {

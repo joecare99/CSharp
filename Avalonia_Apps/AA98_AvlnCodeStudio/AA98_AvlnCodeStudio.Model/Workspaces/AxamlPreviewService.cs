@@ -62,6 +62,30 @@ public sealed class AxamlPreviewService
         return XDocument.Load(xmlReader, LoadOptions.SetLineInfo);
     }
 
+    private static IReadOnlyDictionary<string, string> GetNamespaceBindings(XElement element)
+    {
+        Dictionary<string, string> bindings = new(StringComparer.Ordinal);
+        foreach (XElement ancestor in element.AncestorsAndSelf().Reverse())
+        {
+            foreach (XAttribute declaration in ancestor.Attributes().Where(static attribute => attribute.IsNamespaceDeclaration))
+            {
+                string prefix = declaration.Name.Namespace == XNamespace.Xmlns
+                    ? declaration.Name.LocalName
+                    : string.Empty;
+                if (declaration.Value.Length == 0)
+                {
+                    bindings.Remove(prefix);
+                }
+                else
+                {
+                    bindings[prefix] = declaration.Value;
+                }
+            }
+        }
+
+        return bindings;
+    }
+
     public AxamlPreviewParseResult ParseForPreview(string axaml, string? documentPath = null, string? projectRoot = null)
     {
         try
@@ -234,10 +258,10 @@ public sealed class AxamlPreviewService
             throw new InvalidOperationException("The binding source or property is ambiguous and cannot be edited safely.");
         }
 
-        string kind = "Binding";
+        string kind = GetNewBindingKind(node);
         if (node.Properties.TryGetValue(propertyName, out string? existing) && existing.TrimStart().StartsWith('{'))
         {
-            if (AxamlEditableBinding.ReadPath(existing, out _, out _) is null)
+            if (AxamlEditableBinding.ReadPath(existing, out _, out _, node.NamespaceBindings) is null)
             {
                 throw new InvalidOperationException("The existing binding expression cannot be edited safely.");
             }
@@ -268,6 +292,29 @@ public sealed class AxamlPreviewService
             propertyName,
             $"{{{kind} {memberName}{optionSuffix}}}",
             allowExistingBinding: true);
+    }
+
+    private static string GetNewBindingKind(AxamlPreviewNode node)
+    {
+        if (!node.NamespaceBindings.TryGetValue(string.Empty, out string? defaultNamespace)
+            || string.Equals(defaultNamespace, s_avaloniaNamespace.NamespaceName, StringComparison.Ordinal))
+        {
+            return "Binding";
+        }
+
+        string? prefix = node.NamespaceBindings
+            .Where(binding => binding.Key.Length > 0
+                && string.Equals(binding.Value, s_avaloniaNamespace.NamespaceName, StringComparison.Ordinal))
+            .Select(static binding => binding.Key)
+            .OrderBy(static value => value, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (prefix is null)
+        {
+            throw new InvalidOperationException(
+                "A new binding cannot be created because the control has no in-scope Avalonia namespace prefix.");
+        }
+
+        return $"{prefix}:Binding";
     }
 
     private string UpdateAttributeCore(
@@ -2521,6 +2568,7 @@ public sealed class AxamlPreviewService
                 ? source[sourceStartOffset..(FindStartTagEnd(source, sourceStartOffset) + 1)]
                 : null,
             BindingSourceSnapshot = source,
+            NamespaceBindings = GetNamespaceBindings(element),
             HasUnsafeBindingScope = HasUnsafeBindingScope(element),
             AmbiguousBindingProperties = capability is null
                 ? []

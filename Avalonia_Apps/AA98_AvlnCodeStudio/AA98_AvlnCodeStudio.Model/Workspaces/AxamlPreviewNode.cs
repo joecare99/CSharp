@@ -31,6 +31,9 @@ public sealed class AxamlPreviewNode
 
     internal string? BindingSourceSnapshot { get; init; }
 
+    public IReadOnlyDictionary<string, string> NamespaceBindings { get; init; } =
+        new Dictionary<string, string>();
+
     public bool HasUnsafeBindingScope { get; init; }
 
     public IReadOnlyList<string> AmbiguousBindingProperties { get; init; } = [];

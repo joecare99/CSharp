@@ -375,6 +375,16 @@ recognizes the existing bound member without discarding a pending mode or
 update-trigger edit. A different pending member name remains a draft rather
 than being replaced by the analyzed binding. This is shared by the standalone
 designer and Workbench; the preview remains inert and does not evaluate bindings.
+The new-ViewModel generator refuses an existing root DataContext attribute or
+direct DataContext property element, including qualified or ambiguous forms.
+It also refuses Avalonia `Binding`, `CompiledBinding`, and `ReflectionBinding`
+object elements anywhere in the markup, as well as recognized binding markup
+expressions, before proposing a root DataContext. Custom namespace lookalikes
+are not classified as Avalonia binding objects. The binding analyzer also
+rejects these objects in the root scope and within nested DataContext or
+template scopes rather than producing incomplete member requirements. These
+checks do not detect arbitrary custom binding types or runtime DataContext
+assignments in code.
 `RemoveSelectedControl` and
 `MoveSelectedControl` with direction `-1` or `1` operate on direct children of
 simple `StackPanel`, `WrapPanel`, `UniformGrid` and `DockPanel` elements. For a
