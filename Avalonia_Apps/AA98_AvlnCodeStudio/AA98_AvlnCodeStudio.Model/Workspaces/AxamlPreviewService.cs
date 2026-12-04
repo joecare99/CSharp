@@ -2427,7 +2427,7 @@ public sealed class AxamlPreviewService
                     child.Name.LocalName == "AutomationProperties.HelpText"
                     || child.Name.LocalName.EndsWith(".AutomationProperties.HelpText", StringComparison.Ordinal)));
         previewProperties.Remove("AutomationProperties.HelpText");
-        bool unsafeAutomationNameSource = typeName == "TextBox"
+        bool unsafeAutomationNameSource = typeName is "TextBox" or "ComboBox" or "Button"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "AutomationProperties.Name"
                         || attribute.Name.LocalName.EndsWith(".AutomationProperties.Name", StringComparison.Ordinal))

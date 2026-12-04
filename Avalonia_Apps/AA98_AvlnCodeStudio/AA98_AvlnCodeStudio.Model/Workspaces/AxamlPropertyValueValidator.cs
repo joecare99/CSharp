@@ -334,8 +334,8 @@ public static class AxamlPropertyValueValidator
                 : "Enter an image source reference of at most 256 characters without control characters.";
         }
 
-        if (controlType == "TextBox"
-            && propertyName is "AutomationProperties.HelpText" or "AutomationProperties.Name")
+        if (controlType == "TextBox" && propertyName == "AutomationProperties.HelpText"
+            || controlType is "TextBox" or "ComboBox" or "Button" && propertyName == "AutomationProperties.Name")
         {
             return value.Length <= 256 && !value.Any(char.IsControl)
                 ? null
