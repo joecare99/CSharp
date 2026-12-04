@@ -223,6 +223,75 @@ public sealed class AxamlMvvmGeneratorTests
     }
 
     [TestMethod]
+    public void Generate_RejectsExistingDataContextPropertyElement()
+    {
+        const string markup = """
+            <Window xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    x:Class="Sample.MainWindow">
+              <Window.DataContext><x:String>existing</x:String></Window.DataContext>
+              <TextBox x:Name="NameTextBox" />
+            </Window>
+            """;
+
+        InvalidDataException exception = Assert.ThrowsExactly<InvalidDataException>(() =>
+            new AxamlMvvmGenerator().Generate("MainWindow.axaml", markup));
+        StringAssert.Contains(exception.Message, "already defines DataContext");
+
+        string prefixed = markup.Replace(
+            "<Window.DataContext><x:String>existing</x:String></Window.DataContext>",
+            "<av:Control.DataContext xmlns:av=\"https://github.com/avaloniaui\"><x:String>existing</x:String></av:Control.DataContext>");
+        Assert.ThrowsExactly<InvalidDataException>(() =>
+            new AxamlMvvmGenerator().Generate("MainWindow.axaml", prefixed));
+
+        string qualifiedAttribute = markup.Replace(
+            "<Window.DataContext><x:String>existing</x:String></Window.DataContext>",
+            string.Empty).Replace(
+            "x:Class=\"Sample.MainWindow\"",
+            "xmlns:av=\"https://github.com/avaloniaui\" av:DataContext=\"existing\" x:Class=\"Sample.MainWindow\"");
+        Assert.ThrowsExactly<InvalidDataException>(() =>
+            new AxamlMvvmGenerator().Generate("MainWindow.axaml", qualifiedAttribute));
+    }
+
+    [TestMethod]
+    public void Generate_RejectsBindingObjectInPropertyElement()
+    {
+        foreach (string kind in new[] { "Binding", "CompiledBinding", "ReflectionBinding" })
+        {
+            string markup = $$"""
+                <av:Window xmlns:av="https://github.com/avaloniaui"
+                           xmlns="using:Sample"
+                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                           x:Class="Sample.MainWindow">
+                  <av:TextBlock><av:TextBlock.Text><av:{{kind}} Path="Existing" /></av:TextBlock.Text></av:TextBlock>
+                  <av:TextBox x:Name="NameTextBox" />
+                </av:Window>
+                """;
+
+            InvalidDataException exception = Assert.ThrowsExactly<InvalidDataException>(() =>
+                new AxamlMvvmGenerator().Generate("MainWindow.axaml", markup));
+            StringAssert.Contains(exception.Message, "already contains Binding expressions", kind);
+        }
+    }
+
+    [TestMethod]
+    public void Generate_DoesNotTreatCustomBindingObjectAsAvaloniaBinding()
+    {
+        const string markup = """
+            <Window xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:custom="using:Sample" x:Class="Sample.MainWindow">
+              <TextBlock><TextBlock.Text><custom:Binding /></TextBlock.Text></TextBlock>
+              <TextBox x:Name="NameTextBox" />
+            </Window>
+            """;
+
+        WorkspaceFileChangeRequest[] changes = new AxamlMvvmGenerator().Generate("MainWindow.axaml", markup).ToArray();
+        Assert.AreEqual(2, changes.Length);
+        StringAssert.Contains(changes[0].ProposedContent, "<custom:Binding");
+    }
+
+    [TestMethod]
     public void Generate_ValidatesExistingDataTypeNamespaceAndPreservesMatchingPrefix()
     {
         const string markup = """
@@ -231,7 +300,9 @@ public sealed class AxamlMvvmGeneratorTests
                     xmlns:models="using:Sample"
                     x:Class="Sample.MainWindow"
                     x:DataType="models:MainWindowViewModel">
-              <TextBox x:Name="NameTextBox" />
+              <StackPanel xmlns:models="urn:shadowed">
+                <TextBox x:Name="NameTextBox" />
+              </StackPanel>
             </Window>
             """;
 
@@ -240,6 +311,7 @@ public sealed class AxamlMvvmGeneratorTests
             .ToArray();
 
         StringAssert.Contains(changes[0].ProposedContent, "x:DataType=\"models:MainWindowViewModel\"");
+        StringAssert.Contains(changes[0].ProposedContent, "xmlns:models=\"urn:shadowed\"");
         Assert.IsFalse(changes[0].ProposedContent.Contains("xmlns:vm=", System.StringComparison.Ordinal));
 
         string wrongNamespace = markup.Replace("using:Sample", "using:Other", System.StringComparison.Ordinal);
@@ -253,6 +325,63 @@ public sealed class AxamlMvvmGeneratorTests
             System.StringComparison.Ordinal);
         Assert.ThrowsExactly<InvalidDataException>(() =>
             new AxamlMvvmGenerator().Generate("MainWindow.axaml", wrongType));
+    }
+
+    [TestMethod]
+    public void Generate_UsesNonEmptyPrefixWhenViewModelNamespaceIsTheDefaultNamespace()
+    {
+        const string markup = """
+            <av:Window xmlns:av="https://github.com/avaloniaui"
+                       xmlns="using:Sample"
+                       xmlns:controls="https://github.com/avaloniaui"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                       x:Class="Sample.MainWindow">
+              <controls:StackPanel xmlns:av="urn:shadowed">
+                <controls:TextBox x:Name="NameTextBox" />
+              </controls:StackPanel>
+            </av:Window>
+            """;
+
+        WorkspaceFileChangeRequest[] changes = new AxamlMvvmGenerator()
+            .Generate("MainWindow.axaml", markup)
+            .ToArray();
+
+        StringAssert.Contains(changes[0].ProposedContent, "xmlns:vm=\"using:Sample\"");
+        StringAssert.Contains(changes[0].ProposedContent, "x:DataType=\"vm:MainWindowViewModel\"");
+        StringAssert.Contains(changes[0].ProposedContent, "Text=\"{controls:Binding Name, Mode=TwoWay}\"");
+        StringAssert.Contains(changes[0].ProposedContent, "xmlns:av=\"urn:shadowed\"");
+        Assert.IsFalse(changes[0].ProposedContent.Contains("x:DataType=\":", System.StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void Generate_RejectsItsExistingPrefixedBindingBeforeBindingAnotherControl()
+    {
+        const string markup = """
+            <av:Window xmlns:av="https://github.com/avaloniaui"
+                       xmlns="using:Sample"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                       x:Class="Sample.MainWindow">
+              <av:TextBox x:Name="NameTextBox" />
+            </av:Window>
+            """;
+
+        string generated = new AxamlMvvmGenerator()
+            .Generate("MainWindow.axaml", markup)
+            [0]
+            .ProposedContent;
+        string withoutGeneratedDataContext = generated.Replace(
+            "<av:Window.DataContext><vm:MainWindowViewModel /></av:Window.DataContext>",
+            string.Empty,
+            System.StringComparison.Ordinal);
+        string withAnotherControl = withoutGeneratedDataContext.Replace(
+            "</av:Window>",
+            "<av:TextBox x:Name=\"OtherTextBox\" /></av:Window>",
+            System.StringComparison.Ordinal);
+
+        InvalidDataException exception = Assert.ThrowsExactly<InvalidDataException>(() =>
+            new AxamlMvvmGenerator().Generate("MainWindow.axaml", withAnotherControl));
+
+        StringAssert.Contains(exception.Message, "already contains Binding expressions");
     }
 
     [TestMethod]

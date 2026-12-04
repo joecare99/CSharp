@@ -1181,6 +1181,19 @@ public sealed class CSharpWorkspaceLoaderTests
 
             foreach (string kind in new[] { "Binding", "CompiledBinding", "ReflectionBinding" })
             {
+                string objectDraft = savedMarkup.Replace("<StackPanel />",
+                    $"<StackPanel><TextBlock Text=\"{{Binding RootBefore}}\" /><TextBlock><TextBlock.Text><{kind} Path=\"RootObject\" /></TextBlock.Text></TextBlock></StackPanel>");
+                viewModel.Editor.Text = objectDraft;
+                await viewModel.GenerateAxamlMvvmCommand.ExecuteAsync(null);
+                Assert.AreEqual("MVVM generation failed.", viewModel.Editor.StatusText, kind);
+                StringAssert.Contains(viewModel.Editor.NotificationText, "object element");
+                Assert.AreEqual(0, reviews, kind);
+                Assert.AreEqual(objectDraft, viewModel.Editor.Text);
+                Assert.IsTrue(viewModel.Editor.IsDirty);
+                Assert.AreEqual(dirtySource, sourceEditor.Text);
+                Assert.AreEqual(savedMarkup, File.ReadAllText(axamlPath));
+                Assert.AreEqual(source, File.ReadAllText(viewModelPath));
+
                 foreach (string nested in new[]
                 {
                     $"<TextBlock Text=\"{{{kind} ForeignOwner}}\"><TextBlock.DataContext><vm:Other /></TextBlock.DataContext></TextBlock>",

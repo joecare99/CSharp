@@ -125,6 +125,41 @@ public sealed class AxamlMvvmBindingAnalyzerTests
     }
 
     [TestMethod]
+    public void Analyze_RecognizesGeneratedPrefixedBindingOnlyWhenPrefixResolvesToAvalonia()
+    {
+        const string input = """
+            <av:Window xmlns:av="https://github.com/avaloniaui"
+                       xmlns:controls="https://github.com/avaloniaui"
+                       xmlns:custom="urn:custom"
+                       xmlns="using:Sample"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                       x:Class="Sample.MainWindow">
+              <controls:StackPanel xmlns:av="urn:shadowed">
+                <controls:TextBox x:Name="NameTextBox" />
+              </controls:StackPanel>
+            </av:Window>
+            """;
+
+        string generated = new AxamlMvvmGenerator()
+            .Generate("MainWindow.axaml", input)
+            [0]
+            .ProposedContent;
+        AxamlMvvmMemberRequirement requirement = new AxamlMvvmBindingAnalyzer()
+            .Analyze(generated)
+            .Single();
+
+        Assert.AreEqual("Name", requirement.Name);
+        Assert.IsFalse(requirement.IsCommand);
+        Assert.IsTrue(generated.Contains("{controls:Binding Name, Mode=TwoWay}", System.StringComparison.Ordinal));
+
+        string customMarkup = generated.Replace(
+            "{controls:Binding Name, Mode=TwoWay}",
+            "{custom:Binding Name, Mode=TwoWay}",
+            System.StringComparison.Ordinal);
+        Assert.AreEqual(0, new AxamlMvvmBindingAnalyzer().Analyze(customMarkup).Count);
+    }
+
+    [TestMethod]
     public void Analyze_RejectsComplexBindingPathsInsteadOfGuessing()
     {
         const string markup = """
@@ -219,6 +254,50 @@ public sealed class AxamlMvvmBindingAnalyzerTests
 
         Assert.ThrowsExactly<InvalidDataException>(() =>
             new AxamlMvvmBindingAnalyzer().Analyze(markup));
+    }
+
+    [TestMethod]
+    public void Analyze_RejectsAvaloniaBindingObjectsInNestedScopeButNotCustomLookalikes()
+    {
+        const string markup = """
+            <Window xmlns="https://github.com/avaloniaui" xmlns:custom="using:Sample">
+              <ContentControl DataContext="child">
+                <TextBlock><TextBlock.Text><Binding Path="ChildName" /></TextBlock.Text></TextBlock>
+              </ContentControl>
+            </Window>
+            """;
+
+        foreach (string kind in new[] { "Binding", "CompiledBinding", "ReflectionBinding" })
+        {
+            string expression = markup.Replace("<Binding Path=", "<" + kind + " Path=");
+            Assert.ThrowsExactly<InvalidDataException>(() => new AxamlMvvmBindingAnalyzer().Analyze(expression));
+            string custom = expression.Replace("<" + kind + " Path=", "<custom:" + kind + " Path=");
+            Assert.AreEqual(0, new AxamlMvvmBindingAnalyzer().Analyze(custom).Count);
+        }
+    }
+
+    [TestMethod]
+    public void Analyze_RejectsRootScopeBindingObjectsInsteadOfReturningPartialRequirements()
+    {
+        const string markup = """
+            <av:Window xmlns:av="https://github.com/avaloniaui" xmlns="using:Sample">
+              <av:StackPanel>
+                <av:TextBox Text="{av:Binding Existing}" />
+                <av:TextBlock><av:TextBlock.Text><av:Binding Path="Missing" /></av:TextBlock.Text></av:TextBlock>
+              </av:StackPanel>
+            </av:Window>
+            """;
+
+        foreach (string kind in new[] { "Binding", "CompiledBinding", "ReflectionBinding" })
+        {
+            string expression = markup.Replace("<av:Binding Path=", "<av:" + kind + " Path=");
+            InvalidDataException exception = Assert.ThrowsExactly<InvalidDataException>(() =>
+                new AxamlMvvmBindingAnalyzer().Analyze(expression));
+            StringAssert.Contains(exception.Message, "object element");
+        }
+
+        string custom = markup.Replace("<av:Binding Path=", "<custom:Binding xmlns:custom=\"using:Sample\" Path=");
+        Assert.AreEqual("Existing", new AxamlMvvmBindingAnalyzer().Analyze(custom).Single().Name);
     }
 
     [TestMethod]

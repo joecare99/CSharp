@@ -2144,6 +2144,98 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void UpdateBinding_RecognizesAndPreservesGeneratedAvaloniaAlias()
+    {
+        const string input = """
+            <av:Window xmlns:av="https://github.com/avaloniaui"
+                       xmlns="using:Sample"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                       x:Class="Sample.MainWindow">
+              <av:TextBox x:Name="NameTextBox" />
+            </av:Window>
+            """;
+        string generated = new AxamlMvvmGenerator()
+            .Generate("MainWindow.axaml", input)
+            [0]
+            .ProposedContent;
+        AxamlPreviewService service = new();
+        AxamlPreviewNode root = service.Parse(generated);
+        AxamlPreviewNode textBox = root.TypeName == "TextBox" ? root : root.Children.Single();
+
+        string updated = service.UpdateBinding(
+            generated,
+            textBox,
+            "Text",
+            "Replacement",
+            AxamlBindingMode.OneWay);
+
+        StringAssert.Contains(updated, "Text=\"{av:Binding Replacement, Mode=OneWay}\"");
+    }
+
+    [TestMethod]
+    public void UpdateBinding_CreatesAvaloniaBindingWithAnInScopePrefixUnderCustomDefaultNamespace()
+    {
+        const string markup = """
+            <av:Button xmlns:av="https://github.com/avaloniaui"
+                       xmlns="using:Sample" />
+            """;
+        AxamlPreviewService service = new();
+        AxamlPreviewNode node = service.Parse(markup);
+
+        string updated = service.UpdateBinding(markup, node, "Command", "SaveCommand");
+
+        StringAssert.Contains(updated, "{av:Binding SaveCommand}");
+    }
+
+    [TestMethod]
+    public void UpdateBinding_CreatesUnprefixedBindingWithAvaloniaAsDefaultNamespace()
+    {
+        const string markup = "<Button xmlns='https://github.com/avaloniaui' />";
+        AxamlPreviewService service = new();
+        AxamlPreviewNode node = service.Parse(markup);
+
+        string updated = service.UpdateBinding(markup, node, "Command", "SaveCommand");
+
+        StringAssert.Contains(updated, "{Binding SaveCommand}");
+        Assert.IsFalse(updated.Contains("{av:Binding", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void UpdateBinding_UsesOnlyAvaloniaPrefixesInTheSelectedElementScope()
+    {
+        const string markup = """
+            <controls:StackPanel xmlns:controls="https://github.com/avaloniaui"
+                                 xmlns="using:Sample"
+                                 xmlns:av="https://github.com/avaloniaui">
+              <controls:Button xmlns:av="urn:custom-markup" />
+            </controls:StackPanel>
+            """;
+        AxamlPreviewService service = new();
+        AxamlPreviewNode root = service.Parse(markup);
+        AxamlPreviewNode node = root.TypeName == "Button" ? root : root.Children.Single();
+
+        string updated = service.UpdateBinding(markup, node, "Command", "SaveCommand");
+
+        StringAssert.Contains(updated, "{controls:Binding SaveCommand}");
+        Assert.IsFalse(updated.Contains("{av:Binding", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void UpdateBinding_PreservesPrefixedCompiledAndReflectionBindingKinds()
+    {
+        AxamlPreviewService service = new();
+        foreach (string kind in new[] { "CompiledBinding", "ReflectionBinding" })
+        {
+            string markup = $"<av:TextBox xmlns:av='https://github.com/avaloniaui' xmlns='using:Sample' Text='{{av:{kind} Existing}}' />";
+            AxamlPreviewNode node = service.Parse(markup);
+
+            string updated = service.UpdateBinding(markup, node, "Text", "Replacement");
+
+            StringAssert.Contains(updated, $"{{av:{kind} Replacement}}", kind);
+        }
+    }
+
+    [TestMethod]
     public void InsertChildControl_AppendsToSupportedPanelsAndMatchesNestedClosingTags()
     {
         const string markup = "<StackPanel>\r\n  <StackPanel />\r\n</StackPanel>";

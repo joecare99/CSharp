@@ -3964,6 +3964,109 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public void BindingRows_RecognizeGeneratedBindingThroughShadowedAvaloniaAlias()
+    {
+        const string input = """
+            <av:Window xmlns:av="https://github.com/avaloniaui"
+                       xmlns:controls="https://github.com/avaloniaui"
+                       xmlns="using:Sample"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                       x:Class="Sample.MainWindow">
+              <controls:StackPanel xmlns:av="urn:shadowed">
+                <controls:TextBox x:Name="NameTextBox" />
+              </controls:StackPanel>
+            </av:Window>
+            """;
+        string generated = new AxamlMvvmGenerator()
+            .Generate("MainWindow.axaml", input)
+            [0]
+            .ProposedContent;
+        AxamlDesignerViewModel viewModel = new();
+        string? snapshot = null;
+        viewModel.MarkupChanged += (_, args) => snapshot = args.Markup;
+        viewModel.LoadMarkup(generated);
+        AxamlPreviewNode selected = viewModel.PreviewRoot!;
+        while (selected.TypeName != "TextBox")
+        {
+            selected = selected.Children.Single();
+        }
+        viewModel.SelectedNode = selected;
+
+        AxamlBindingRowViewModel row = viewModel.BindingRows.Single();
+        Assert.AreEqual("Name", row.MemberName);
+        Assert.IsTrue(row.CanEditBinding);
+        row.NewMemberName = "Replacement";
+        viewModel.ApplyBindingRow(row);
+
+        StringAssert.Contains(snapshot, "{controls:Binding Replacement, Mode=TwoWay}");
+    }
+
+    [TestMethod]
+    public void BindingRows_EditPrefixedBindingAndPreserveNamespaceScopeAcrossUndoRedo()
+    {
+        foreach (string kind in new[] { "Binding", "CompiledBinding", "ReflectionBinding" })
+        {
+            string originalExpression = $"{{controls:{kind} Existing, Mode=TwoWay}}";
+            string original = $$"""
+                <av:Window xmlns:av="https://github.com/avaloniaui"
+                           xmlns:controls="https://github.com/avaloniaui"
+                           xmlns="using:Sample"
+                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                           xmlns:vm="using:Sample"
+                           x:DataType="vm:Root">
+                  <controls:StackPanel xmlns:av="urn:shadowed">
+                    <controls:TextBox x:Name="NameTextBox" Text='{{originalExpression}}' />
+                  </controls:StackPanel>
+                </av:Window>
+                """;
+            AxamlDesignerViewModel viewModel = new();
+            string? snapshot = null;
+            viewModel.MarkupChanged += (_, args) => snapshot = args.Markup;
+            viewModel.LoadMarkup(original);
+            AxamlPreviewNode selected = viewModel.PreviewRoot!;
+            while (selected.TypeName != "TextBox")
+            {
+                selected = selected.Children.Single();
+            }
+            viewModel.SelectedNode = selected;
+
+            AxamlBindingRowViewModel row = viewModel.BindingRows.Single();
+            Assert.IsTrue(row.CanEditBinding, kind);
+            Assert.AreEqual("Existing", row.MemberName, kind);
+            Assert.AreEqual(AxamlBindingMode.TwoWay, row.BindingMode, kind);
+            Assert.AreEqual("https://github.com/avaloniaui", selected.NamespaceBindings["controls"], kind);
+            Assert.AreEqual("urn:shadowed", selected.NamespaceBindings["av"], kind);
+
+            row.NewMemberName = "Replacement";
+            viewModel.ApplyBindingRow(row);
+
+            string editedExpression = $"{{controls:{kind} Replacement, Mode=TwoWay}}";
+            Assert.AreEqual(editedExpression, viewModel.SelectedNode!.Properties["Text"], kind);
+            Assert.AreEqual("Replacement", viewModel.BindingRows.Single().MemberName, kind);
+            Assert.IsNotNull(snapshot, kind);
+            StringAssert.Contains(snapshot!, $"Text='{editedExpression}'", kind);
+            Assert.AreEqual("https://github.com/avaloniaui", viewModel.SelectedNode.NamespaceBindings["controls"], kind);
+            Assert.AreEqual("urn:shadowed", viewModel.SelectedNode.NamespaceBindings["av"], kind);
+
+            viewModel.UndoCommand.Execute(null);
+
+            Assert.AreEqual(originalExpression, viewModel.SelectedNode!.Properties["Text"], kind);
+            Assert.AreEqual("Existing", viewModel.BindingRows.Single().MemberName, kind);
+            Assert.AreEqual("https://github.com/avaloniaui", viewModel.SelectedNode.NamespaceBindings["controls"], kind);
+            Assert.AreEqual("urn:shadowed", viewModel.SelectedNode.NamespaceBindings["av"], kind);
+            Assert.AreEqual(original, snapshot, kind);
+
+            viewModel.RedoCommand.Execute(null);
+
+            Assert.AreEqual(editedExpression, viewModel.SelectedNode!.Properties["Text"], kind);
+            Assert.AreEqual("Replacement", viewModel.BindingRows.Single().MemberName, kind);
+            Assert.AreEqual("https://github.com/avaloniaui", viewModel.SelectedNode.NamespaceBindings["controls"], kind);
+            Assert.AreEqual("urn:shadowed", viewModel.SelectedNode.NamespaceBindings["av"], kind);
+            StringAssert.Contains(snapshot!, $"Text='{editedExpression}'", kind);
+        }
+    }
+
+    [TestMethod]
     public async Task BindingRows_RejectUnverifiedRootAndNestedDataContexts()
     {
         const string prefix = "<Window xmlns='https://github.com/avaloniaui' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:vm='using:Sample' x:DataType='vm:Root'";
@@ -3991,6 +4094,32 @@ public sealed class AxamlDesignerViewModelTests
             Assert.IsFalse(reviewed, markup);
             Assert.IsFalse(vm.CanUndo, markup);
         }
+    }
+
+    [TestMethod]
+    public void BindingRows_CreatePrefixedBindingForAvaloniaControlUnderCustomDefaultNamespace()
+    {
+        const string markup = """
+            <av:Button xmlns:av="https://github.com/avaloniaui"
+                       xmlns="using:Sample" />
+            """;
+        AxamlDesignerViewModel viewModel = new();
+        viewModel.LoadMarkup(markup);
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+        viewModel.SetBindingContext(
+        [
+            new AxamlMvvmSemanticMember("SaveCommand", "ICommand", IsCommand: true, IsWritable: false),
+        ]);
+        string? updatedMarkup = null;
+        viewModel.MarkupChanged += (_, args) => updatedMarkup = args.Markup;
+        AxamlBindingRowViewModel command = viewModel.BindingRows.Single(row => row.PropertyName == "Command");
+        command.NewMemberName = "SaveCommand";
+
+        viewModel.ApplyBindingRow(command);
+
+        Assert.IsNotNull(updatedMarkup);
+        StringAssert.Contains(updatedMarkup!, "{av:Binding SaveCommand}");
+        Assert.AreEqual("{av:Binding SaveCommand}", viewModel.PreviewRoot!.Properties["Command"]);
     }
 
     [TestMethod]

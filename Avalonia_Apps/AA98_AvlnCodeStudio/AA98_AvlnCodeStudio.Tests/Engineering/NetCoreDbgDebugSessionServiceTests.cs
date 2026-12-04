@@ -486,8 +486,90 @@ public sealed class NetCoreDbgDebugSessionServiceTests
             }
             bool attachStarted = File.Exists(Path.Combine(root, "adapter-attach-started"));
             cancellation.Cancel();
+            File.WriteAllText(Path.Combine(root, "adapter-attach-release"), "release");
             await Assert.ThrowsAsync<OperationCanceledException>(() => canceledStart);
             Assert.IsTrue(attachStarted, "The fake adapter did not receive attach.");
+            Assert.IsTrue(
+                File.Exists(Path.Combine(root, "adapter-disconnected")),
+                "Cancellation after attach was accepted must detach through DAP before disposing the adapter.");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task StartSession_CanceledAttachDisconnectTimeoutPreservesCancellationAndCleansUpAdapter()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AA98_NetCoreDbgAttachTimeout_{Guid.NewGuid():N}");
+        string outputDirectory = Path.Combine(root, "output");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string projectPath = Path.Combine(root, "FakeAdapter.csproj");
+            File.WriteAllText(projectPath,
+                $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <OutputType>Exe</OutputType>
+                    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <Nullable>enable</Nullable>
+                  </PropertyGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(root, "Program.cs"), FakeAdapterSource);
+            await BuildFakeAdapterAsync(projectPath, outputDirectory);
+
+            string adapterPath = Path.Combine(outputDirectory, OperatingSystem.IsWindows() ? "FakeAdapter.exe" : "FakeAdapter");
+            var service = new NetCoreDbgDebugSessionService(adapterPath);
+            using CancellationTokenSource cancellation = new();
+            Task<DebugSessionInfo> start = service.StartSessionAsync(new DebugLaunchRequest
+            {
+                AttachToExistingProcess = true,
+                ProcessId = 1234567891,
+                WorkingDirectory = root,
+            }, cancellation.Token);
+            string readyPath = Path.Combine(root, "adapter-timeout-ready");
+            try
+            {
+                DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+                while (!File.Exists(readyPath) && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(50);
+                }
+
+                Assert.IsTrue(File.Exists(readyPath), "The fake adapter did not reach configurationDone.");
+                using Process adapter = Process.GetProcessById(int.Parse(File.ReadAllText(readyPath)));
+                Stopwatch elapsed = Stopwatch.StartNew();
+                cancellation.Cancel();
+                OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
+                    () => start.WaitAsync(TimeSpan.FromSeconds(15)));
+                elapsed.Stop();
+
+                Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+                Assert.IsTrue(File.Exists(Path.Combine(root, "adapter-timeout-disconnect")),
+                    "The fake adapter did not receive the detach request.");
+                Assert.IsTrue(elapsed.Elapsed >= TimeSpan.FromSeconds(1),
+                    "The nonresponsive detach should reach the bounded cleanup timeout.");
+                Assert.IsTrue(elapsed.Elapsed < TimeSpan.FromSeconds(15));
+                Assert.IsTrue(adapter.HasExited, "The service must terminate its nonresponsive adapter.");
+            }
+            finally
+            {
+                cancellation.Cancel();
+                if (!start.IsCompleted)
+                {
+                    try
+                    {
+                        await start.WaitAsync(TimeSpan.FromSeconds(15));
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }
+            }
         }
         finally
         {
@@ -592,6 +674,7 @@ public sealed class NetCoreDbgDebugSessionServiceTests
         Stream output = Console.OpenStandardOutput();
         int responseSequence = 0;
         bool attached = false;
+        bool timeoutDetach = false;
         string? entryMode = null;
 
         while (true)
@@ -626,6 +709,12 @@ public sealed class NetCoreDbgDebugSessionServiceTests
             if (command == "configurationDone" && entryMode is "exited" or "terminated" or "wait")
             {
                 File.WriteAllText($"adapter-entry-{entryMode}", Environment.ProcessId.ToString());
+            }
+            if (command == "configurationDone" && timeoutDetach)
+            {
+                File.WriteAllText("adapter-timeout-ready-pending", Environment.ProcessId.ToString());
+                File.Move("adapter-timeout-ready-pending", "adapter-timeout-ready");
+                continue;
             }
             object? eventBody = command switch
             {
@@ -679,11 +768,15 @@ public sealed class NetCoreDbgDebugSessionServiceTests
                 }
 
                 attached = true;
+                timeoutDetach = arguments.GetProperty("processId").GetInt32() == 1234567891;
                 if (arguments.GetProperty("processId").GetInt32() == 1234567890)
                 {
                     Console.Error.WriteLine("Adapter startup diagnostic");
                     File.WriteAllText("adapter-attach-started", "started");
-                    await Task.Delay(TimeSpan.FromSeconds(30));
+                    while (!File.Exists("adapter-attach-release"))
+                    {
+                        await Task.Delay(10);
+                    }
                 }
             }
             else if (command == "disconnect")
@@ -692,6 +785,11 @@ public sealed class NetCoreDbgDebugSessionServiceTests
                 if (root.GetProperty("arguments").GetProperty("terminateDebuggee").GetBoolean() == attached)
                 {
                     throw new InvalidOperationException("Disconnect must terminate launches but detach from attached processes.");
+                }
+                if (timeoutDetach)
+                {
+                    File.WriteAllText("adapter-timeout-disconnect", "received");
+                    await Task.Delay(Timeout.InfiniteTimeSpan);
                 }
             }
             else if (command is "next" or "stepIn" or "stepOut" or "stackTrace"
