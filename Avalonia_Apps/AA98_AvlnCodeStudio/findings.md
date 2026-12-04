@@ -1572,3 +1572,11 @@ discovery on missing test-platform compile items; this follow-up does not
 explain that failure or establish net8/net9 acceptance. Existing warnings
 remain unsuppressed. Evidence:
 `tools\ReleaseAcceptance\designer-binding-scope-parent-20261203\README.md`.
+
+The same designer regression subsequently passed 1/1 with SDK 10.0.403/net10
+using the normal NuGet cache and an external artifact root; the testing
+component build had no warnings. The earlier missing package source paths
+were 260/262 characters, but a long-path cause remains unproven because the
+package root and other conditions differed. Existing NU1701/DI warnings
+remain visible, and net8/net9 test hosts were not tested. Evidence:
+`tools\ReleaseAcceptance\sdk10-short-path-20261204\README.md`.
