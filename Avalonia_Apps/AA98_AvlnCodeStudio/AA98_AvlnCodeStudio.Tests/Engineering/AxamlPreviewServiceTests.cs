@@ -1906,8 +1906,8 @@ public sealed class AxamlPreviewServiceTests
             "TextBox",
             "AutomationProperties.Name",
             "Session\nkey"));
-        AxamlPreviewNode button = service.Parse("<Button xmlns='https://github.com/avaloniaui' />");
-        Assert.IsFalse(service.CanEditProperty(button, "AutomationProperties.Name"));
+        AxamlPreviewNode border = service.Parse("<Border xmlns='https://github.com/avaloniaui' />");
+        Assert.IsFalse(service.CanEditProperty(border, "AutomationProperties.Name"));
         Assert.IsFalse(literal.RenderProperties.ContainsKey("AutomationProperties.Name"));
         string updated = service.UpdateAttribute(
             literalMarkup,
@@ -1947,6 +1947,80 @@ public sealed class AxamlPreviewServiceTests
             propertyElement,
             "AutomationProperties.Name").IsReadOnly);
         Assert.IsFalse(propertyElement.RenderProperties.ContainsKey("AutomationProperties.Name"));
+    }
+
+    [TestMethod]
+    public void ComboBoxAutomationName_IsLiteralEditableAndAmbiguousSourcesStayInert()
+    {
+        AxamlPreviewService service = new();
+        const string markup = "<ComboBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Inspect profile' />";
+        AxamlPreviewNode node = service.Parse(markup);
+        AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "AutomationProperties.Name");
+        Assert.IsFalse(descriptor.IsReadOnly);
+        Assert.AreEqual(AxamlPropertyEditorKind.Text, descriptor.EditorKind);
+        Assert.AreEqual("Inspect profile", descriptor.Value);
+        Assert.IsFalse(node.RenderProperties.ContainsKey("AutomationProperties.Name"));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate("ComboBox", "AutomationProperties.Name", new string('x', 257)));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate("ComboBox", "AutomationProperties.Name", "Profile\nname"));
+        string updated = service.UpdateAttribute(markup, node, "AutomationProperties.Name", "Profile & model");
+        StringAssert.Contains(updated, "AutomationProperties.Name='Profile &amp; model'");
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            service.UpdateAttribute(markup, node, "AutomationProperties.Name", "{Binding Name}"));
+
+        foreach (string unsafeMarkup in new[]
+        {
+            "<ComboBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='{Binding Name}' />",
+            "<ComboBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='{DynamicResource Name}' />",
+            "<ComboBox xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.Name='Literal' av:AutomationProperties.Name='Qualified' />",
+            "<ComboBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Literal'><ComboBox.AutomationProperties.Name>Property element</ComboBox.AutomationProperties.Name></ComboBox>",
+        })
+        {
+            AxamlPreviewNode unsafeNode = service.Parse(unsafeMarkup);
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(unsafeNode, "AutomationProperties.Name").IsReadOnly);
+            Assert.IsFalse(unsafeNode.RenderProperties.ContainsKey("AutomationProperties.Name"));
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                service.UpdateAttribute(unsafeMarkup, unsafeNode, "AutomationProperties.Name", "Replacement"));
+        }
+    }
+
+    [TestMethod]
+    public void ButtonAutomationName_IsLiteralEditableAndAmbiguousSourcesStayInert()
+    {
+        AxamlPreviewService service = new();
+        const string markup = "<Button xmlns='https://github.com/avaloniaui' Content='x' Click='OnCloseEditorTabRequested' AutomationProperties.Name='Close editor tab' />";
+        AxamlPreviewNode node = service.Parse(markup);
+        AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(node, "AutomationProperties.Name");
+        Assert.IsFalse(descriptor.IsReadOnly);
+        Assert.AreEqual(AxamlPropertyEditorKind.Text, descriptor.EditorKind);
+        Assert.AreEqual("Close editor tab", descriptor.Value);
+        Assert.IsFalse(node.RenderProperties.ContainsKey("AutomationProperties.Name"));
+        Assert.IsNull(AxamlPropertyValueValidator.Validate("Button", "AutomationProperties.Name", new string('x', 256)));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate("Button", "AutomationProperties.Name", new string('x', 257)));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate("Button", "AutomationProperties.Name", "Close\ntab"));
+        string updated = service.UpdateAttribute(markup, node, "AutomationProperties.Name", "Close & save");
+        StringAssert.Contains(updated, "AutomationProperties.Name='Close &amp; save'");
+        StringAssert.Contains(updated, "Content='x' Click='OnCloseEditorTabRequested'");
+        string removed = service.UpdateAttribute(markup, node, "AutomationProperties.Name", "");
+        Assert.IsFalse(removed.Contains("AutomationProperties.Name", StringComparison.Ordinal));
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            service.UpdateAttribute(markup, node, "AutomationProperties.Name", "{Binding Name}"));
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            service.UpdateAttribute(markup, node, "AutomationProperties.Name", new string('x', 257)));
+
+        foreach (string unsafeMarkup in new[]
+        {
+            "<Button xmlns='https://github.com/avaloniaui' AutomationProperties.Name='{Binding Name}' />",
+            "<Button xmlns='https://github.com/avaloniaui' AutomationProperties.Name='{DynamicResource Name}' />",
+            "<Button xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.Name='Literal' av:AutomationProperties.Name='Qualified' />",
+            "<Button xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Literal'><Button.AutomationProperties.Name>Property element</Button.AutomationProperties.Name></Button>",
+        })
+        {
+            AxamlPreviewNode unsafeNode = service.Parse(unsafeMarkup);
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(unsafeNode, "AutomationProperties.Name").IsReadOnly);
+            Assert.IsFalse(unsafeNode.RenderProperties.ContainsKey("AutomationProperties.Name"));
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                service.UpdateAttribute(unsafeMarkup, unsafeNode, "AutomationProperties.Name", "Replacement"));
+        }
     }
 
     [TestMethod]

@@ -2287,6 +2287,48 @@ public sealed class AxamlDesignerViewModelTests
     }
 
     [TestMethod]
+    public async Task ComboBoxAutomationName_IsEditableAndUndoable()
+    {
+        AxamlDesignerViewModel viewModel = new();
+        viewModel.LoadMarkup(
+            "<ComboBox xmlns='https://github.com/avaloniaui' AutomationProperties.Name='Inspect profile' />");
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+
+        var name = viewModel.PropertyProvider.Properties.Single(
+            static property => property.Name == "AutomationProperties.Name");
+        Assert.IsTrue(name.TrySetValue("Profile selector"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        Assert.AreEqual("Profile selector", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+        Assert.IsFalse(viewModel.PreviewRoot.RenderProperties.ContainsKey("AutomationProperties.Name"));
+
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual("Inspect profile", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual("Profile selector", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+    }
+
+    [TestMethod]
+    public async Task ButtonAutomationName_IsEditableAndUndoable()
+    {
+        AxamlDesignerViewModel viewModel = new();
+        viewModel.LoadMarkup(
+            "<Button xmlns='https://github.com/avaloniaui' Content='x' AutomationProperties.Name='Close editor tab' />");
+        viewModel.SelectedNode = viewModel.PreviewRoot;
+
+        var name = viewModel.PropertyProvider.Properties.Single(
+            static property => property.Name == "AutomationProperties.Name");
+        Assert.IsTrue(name.TrySetValue("Close tab"));
+        await viewModel.PropertyProvider.ApplyAsync();
+        Assert.AreEqual("Close tab", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+        Assert.IsFalse(viewModel.PreviewRoot.RenderProperties.ContainsKey("AutomationProperties.Name"));
+
+        viewModel.UndoCommand.Execute(null);
+        Assert.AreEqual("Close editor tab", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+        viewModel.RedoCommand.Execute(null);
+        Assert.AreEqual("Close tab", viewModel.PreviewRoot!.Properties["AutomationProperties.Name"]);
+    }
+
+    [TestMethod]
     public async Task TextBlockAutomationLiveSetting_IsEditableAndUndoable()
     {
         AxamlDesignerViewModel viewModel = new();
