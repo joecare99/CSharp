@@ -72,6 +72,7 @@ public partial class AxamlDesignerViewModel : ObservableObject
                 : null;
             string? parsedMemberName = AxamlBindingRowViewModel.ReadBindingPath(
                 expression,
+                node.NamespaceBindings,
                 out AxamlBindingMode parsedBindingMode,
                 out AxamlBindingUpdateSourceTrigger parsedUpdateSourceTrigger);
             string memberName = parsedMemberName ?? string.Empty;
@@ -91,7 +92,8 @@ public partial class AxamlDesignerViewModel : ObservableObject
                     property.IsCommand,
                     property.DefaultBindingMode,
                     property.SupportsUpdateSourceTrigger,
-                    unsafeScope)
+                    unsafeScope,
+                    node.NamespaceBindings)
                 : current!;
             bool bindingChanged = !string.Equals(row.MemberName, memberName, StringComparison.Ordinal);
             AxamlBindingMode desiredBindingMode = parsedMemberName is null

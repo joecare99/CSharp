@@ -1,6 +1,7 @@
 using AA98_AvlnCodeStudio.Model.Workspaces;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Collections.ObjectModel;
 
@@ -19,7 +20,8 @@ public partial class AxamlBindingRowViewModel : ObservableObject
         bool isCommand = false,
         AxamlBindingMode defaultBindingMode = AxamlBindingMode.Default,
         bool supportsUpdateSourceTrigger = false,
-        bool hasUnsafeBindingScope = false)
+        bool hasUnsafeBindingScope = false,
+        IReadOnlyDictionary<string, string>? namespaceBindings = null)
     {
         ControlType = controlType;
         PropertyName = propertyName;
@@ -27,6 +29,7 @@ public partial class AxamlBindingRowViewModel : ObservableObject
         IsCommand = isCommand;
         MemberName = ReadBindingPath(
             expression,
+            namespaceBindings,
             out AxamlBindingMode parsedMode,
             out AxamlBindingUpdateSourceTrigger parsedUpdateSourceTrigger) ?? string.Empty;
         BindingMode = MemberName.Length == 0 ? defaultBindingMode : parsedMode;
@@ -225,7 +228,20 @@ public partial class AxamlBindingRowViewModel : ObservableObject
         out AxamlBindingMode bindingMode,
         out AxamlBindingUpdateSourceTrigger updateSourceTrigger)
     {
-        return AxamlEditableBinding.ReadPath(expression, out bindingMode, out updateSourceTrigger);
+        return ReadBindingPath(expression, namespaceBindings: null, out bindingMode, out updateSourceTrigger);
+    }
+
+    public static string? ReadBindingPath(
+        string? expression,
+        IReadOnlyDictionary<string, string>? namespaceBindings,
+        out AxamlBindingMode bindingMode,
+        out AxamlBindingUpdateSourceTrigger updateSourceTrigger)
+    {
+        return AxamlEditableBinding.ReadPath(
+            expression,
+            out bindingMode,
+            out updateSourceTrigger,
+            namespaceBindings);
     }
     partial void OnDiagnosticChanged(string? value)
     {
