@@ -230,6 +230,30 @@ public sealed class CredentialContractTests
     }
 
     [TestMethod]
+    public void EncryptedFileCredentialProvider_BoundedReadHandlesShortAndGrowingStreams()
+    {
+        const int limit = 16 * 1024 * 1024;
+        using GeneratedReadStream shortened = new(3, 1);
+        byte[] shortResult = EncryptedFileCredentialProvider.ReadBoundedVaultStream(shortened, 100);
+        CollectionAssert.AreEqual(new byte[] { 0x5a, 0x5a, 0x5a }, shortResult);
+
+        using GeneratedReadStream initiallyEmpty = new(3, 1);
+        CollectionAssert.AreEqual(new byte[] { 0x5a, 0x5a, 0x5a },
+            EncryptedFileCredentialProvider.ReadBoundedVaultStream(initiallyEmpty, 0));
+
+        using GeneratedReadStream atLimit = new(limit, 8191);
+        byte[] boundaryResult = EncryptedFileCredentialProvider.ReadBoundedVaultStream(atLimit, 2);
+        Assert.AreEqual(limit, boundaryResult.Length);
+        Assert.IsTrue(boundaryResult.All(value => value == 0x5a));
+        Assert.AreEqual(limit, atLimit.BytesRead);
+
+        using GeneratedReadStream oversized = new(limit + 8192, 8191);
+        Assert.ThrowsExactly<InvalidDataException>(() =>
+            EncryptedFileCredentialProvider.ReadBoundedVaultStream(oversized, 2));
+        Assert.AreEqual(limit + 1, oversized.BytesRead);
+    }
+
+    [TestMethod]
     public async Task EncryptedFileCredentialProvider_OperationLocksSessionWhenVaultChangesExternally()
     {
         string directory = Path.Combine(Path.GetTempPath(), $"AvlnVaultTest-{Guid.NewGuid():N}");
@@ -762,6 +786,33 @@ public sealed class CredentialContractTests
 
             return ValueTask.CompletedTask;
         }
+    }
+
+    private sealed class GeneratedReadStream(int length, int maxRead) : Stream
+    {
+        public int BytesRead { get; private set; }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int read = Math.Min(Math.Min(count, maxRead), length - BytesRead);
+            Array.Fill(buffer, (byte)0x5a, offset, read);
+            BytesRead += read;
+            return read;
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class FakeLinuxSecretServiceBackend : ILinuxSecretServiceBackend
