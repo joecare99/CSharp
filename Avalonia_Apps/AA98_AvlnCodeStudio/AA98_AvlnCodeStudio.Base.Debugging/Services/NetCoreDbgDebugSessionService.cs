@@ -101,6 +101,7 @@ public sealed class NetCoreDbgDebugSessionService : IDebugSessionService
         DebugSession session = new(sessionId, process, connection, request.AttachToExistingProcess);
         connection.EventReceived += message => OnAdapterEvent(session, message);
         Task<string> standardErrorTask = process.StandardError.ReadToEndAsync();
+        bool attachRequestStarted = false;
         try
         {
             await connection.SendRequestAsync("initialize", new
@@ -118,6 +119,7 @@ public sealed class NetCoreDbgDebugSessionService : IDebugSessionService
 
             if (request.AttachToExistingProcess)
             {
+                attachRequestStarted = true;
                 await connection.SendRequestAsync("attach", new
                 {
                     type = "coreclr",
@@ -173,6 +175,22 @@ public sealed class NetCoreDbgDebugSessionService : IDebugSessionService
         }
         catch (Exception exception)
         {
+            if (attachRequestStarted && !process.HasExited)
+            {
+                try
+                {
+                    using CancellationTokenSource cleanupCancellation = new(TimeSpan.FromSeconds(2));
+                    await connection.SendRequestAsync("disconnect", new
+                    {
+                        terminateDebuggee = false,
+                        restart = false,
+                    }, cleanupCancellation.Token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                }
+            }
+
             connection.Dispose();
             if (!process.HasExited)
             {
