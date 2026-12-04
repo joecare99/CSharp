@@ -1535,3 +1535,40 @@ fix; afterward the Windows net10 secrets component suite passed 20/0/4 with
 no warning diagnostics, and the changed-file whitespace check passed. See
 `tools\ReleaseAcceptance\credential-id-unicode-20261203\README.md`.
 Neither the full solution nor Linux was rerun for this later change.
+
+PID attach cancellation now attempts a bounded DAP disconnect with
+`terminateDebuggee: false` before disposing the adapter. Controlled fake
+adapter regressions cover cancellation after attach acceptance and an
+unresponsive disconnect: Windows net10 **3/3**, with existing NU1701 and
+net8/net9 DI support warnings unsuppressed. No real debuggee was used and no
+live-adapter acceptance was rerun. Details:
+`tools\ReleaseAcceptance\debug-attach-cancellation-20261203\README.md`.
+
+The MVVM generator and designer now support generated and newly edited
+Avalonia binding markup under a custom AXAML default namespace, using
+in-scope prefixes and respecting local shadowing. Namespace-aware detection
+keeps generated expressions visible to the safety guard, analyzer and editor.
+Windows net10 focused suites passed 277/277, followed by 243/243
+preview/designer tests after the final adjustment. Generated and preview-created
+fixtures compiled with Avalonia 12.1.5 and compiled bindings with zero warnings
+or errors; existing dependency and formatter workspace warnings remained
+visible. Earlier net8/net9 test hosts failed before discovery with
+`System.Text.Json` `MissingMethodException`. No subsequent Linux, physical UI
+or full-solution acceptance is claimed. Details:
+`AA98_AvlnCodeStudio.Model\Workspaces\AxamlMvvmNamespaceResolutionRegression-20261203.md`.
+
+The encrypted vault's file read is now bounded to 16 MiB plus one probe byte
+even if the file grows after its initial length check. Deterministic stream
+tests cover short reads, growth, the exact limit and oversized input;
+Windows net10 component tests passed 21/0/4 without warning diagnostics,
+and targeted formatting passed. No live filesystem race or Linux test was
+performed. Evidence:
+`tools\ReleaseAcceptance\vault-bounded-read-20261203-84671c27\README.md`.
+
+The designer regression for prefixed Binding, CompiledBinding and
+ReflectionBinding through edit/undo/redo with local prefix shadowing passed
+1/1 on Windows SDK 11/net10. The earlier SDK 10 build failed before test
+discovery on missing test-platform compile items; this follow-up does not
+explain that failure or establish net8/net9 acceptance. Existing warnings
+remain unsuppressed. Evidence:
+`tools\ReleaseAcceptance\designer-binding-scope-parent-20261203\README.md`.
