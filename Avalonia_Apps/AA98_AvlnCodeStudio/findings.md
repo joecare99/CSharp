@@ -275,6 +275,27 @@ A separate clean SDK 11 graph/build with `EnableMSTestRunner=true`, without DLL 
 
 **Next step:** Coordinate a compatible set of Hosting/Extensions, STJ and TestPlatform/TranslationLayer dependencies for both older target frameworks, with explicit transitive constraints and a clean restore (do not suppress NU1605), then run the *complete* test suite including adapter discovery on both frameworks and platforms. MTP may be explored as an outer-runner workaround but does not cure the application's own TranslationLayer incompatibility. No minimal package-only solution is established by these observations, and no shared manifest was changed.
 
+**Focused MTP recheck (2026-12-05):** Using the current graph and
+`EnableMSTestRunner=true`, the Button/automation-name selection passed 45/45
+on net8 and 45/45 on net9. The corresponding SDK 11 VSTest attempts still
+failed before test execution with the same `System.Text.Json`
+`MissingMethodException`; an SDK 10.0.403 net8 attempt still timed out during
+protocol negotiation. This bounded MTP result confirms only the filtered
+selection and does not resolve full MTP adapter discovery or the legacy
+TestPlatform graph. Evidence:
+`tools\ReleaseAcceptance\button-automation-name-20261204\README.md`.
+Cleanup of the dedicated MTP test root was partial: 72
+`VBCSCompiler\AnalyzerPathResolver` cache files remain after removal was
+denied; no process command line referenced the root and no process was
+terminated.
+
+The shared package baseline still resolves `Microsoft.NET.Test.Sdk` 18.12.0,
+MSTest 4.5.3, and Microsoft.Extensions.Hosting 11.0.0; the Avalonia_Apps
+package baseline is imported from outside this repository. No newer Test SDK
+patch was available in the checked package listing. This confirms that an
+arbitrary single-package downgrade is not an evidence-backed fix; no package
+or target-framework policy change was made.
+
 **Upstream testhost correlation check (2026-12-02):** The official open
 `dotnet/sdk` issue
 [#56850](https://github.com/dotnet/sdk/issues/56850) reports the same
