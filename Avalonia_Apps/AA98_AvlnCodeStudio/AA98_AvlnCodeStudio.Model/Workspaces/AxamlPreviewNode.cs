@@ -80,6 +80,8 @@ public sealed class AxamlPreviewNode
 
     public bool HasUnsafeAutomationLiveSettingSource { get; init; }
 
+    public bool HasUnsafeAutomationHeadingLevelSource { get; init; }
+
     /// <summary>The legacy WrapPanel-specific view of the orientation source flag.</summary>
     public bool HasUnsafeWrapPanelOrientationSource
     {

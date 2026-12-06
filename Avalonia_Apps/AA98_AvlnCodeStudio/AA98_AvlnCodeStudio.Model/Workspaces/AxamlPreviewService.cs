@@ -133,6 +133,7 @@ public sealed class AxamlPreviewService
             && !(propertyName == "AutomationProperties.HelpText" && node.HasUnsafeAutomationHelpTextSource)
             && !(propertyName == "AutomationProperties.Name" && node.HasUnsafeAutomationNameSource)
             && !(propertyName == "AutomationProperties.LiveSetting" && node.HasUnsafeAutomationLiveSettingSource)
+            && !(propertyName == "AutomationProperties.HeadingLevel" && node.HasUnsafeAutomationHeadingLevelSource)
             && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
@@ -188,7 +189,7 @@ public sealed class AxamlPreviewService
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
         ArgumentNullException.ThrowIfNull(value);
 
-        if (propertyName is "AutomationProperties.HelpText" or "AutomationProperties.Name" or "AutomationProperties.LiveSetting"
+        if (propertyName is "AutomationProperties.HelpText" or "AutomationProperties.Name" or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel"
             && AxamlPropertyValueValidator.Validate(node.TypeName, propertyName, value) is { } validationError)
         {
             throw new InvalidOperationException($"The '{propertyName}' value is invalid: {validationError}");
@@ -1961,6 +1962,7 @@ public sealed class AxamlPreviewService
             HasUnsafeIsHitTestVisibleSource = node.HasUnsafeIsHitTestVisibleSource,
             HasUnsafeAutomationHelpTextSource = node.HasUnsafeAutomationHelpTextSource,
             HasUnsafeAutomationLiveSettingSource = node.HasUnsafeAutomationLiveSettingSource,
+            HasUnsafeAutomationHeadingLevelSource = node.HasUnsafeAutomationHeadingLevelSource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
             CanAppendChildren = false,
@@ -2445,6 +2447,15 @@ public sealed class AxamlPreviewService
                     child.Name.LocalName == "AutomationProperties.LiveSetting"
                     || child.Name.LocalName.EndsWith(".AutomationProperties.LiveSetting", StringComparison.Ordinal)));
         previewProperties.Remove("AutomationProperties.LiveSetting");
+        bool unsafeAutomationHeadingLevelSource = typeName == "TextBlock"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.HeadingLevel"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.HeadingLevel", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "AutomationProperties.HeadingLevel"))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.HeadingLevel"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.HeadingLevel", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.HeadingLevel");
         bool unsafeTextWrapping = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextWrapping" || attribute.Name.LocalName.EndsWith(".TextWrapping", StringComparison.Ordinal))
@@ -2605,6 +2616,7 @@ public sealed class AxamlPreviewService
             HasUnsafeAutomationHelpTextSource = unsafeAutomationHelpTextSource,
             HasUnsafeAutomationNameSource = unsafeAutomationNameSource,
             HasUnsafeAutomationLiveSettingSource = unsafeAutomationLiveSettingSource,
+            HasUnsafeAutomationHeadingLevelSource = unsafeAutomationHeadingLevelSource,
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
             CanAppendChildren = canAppendChildren,

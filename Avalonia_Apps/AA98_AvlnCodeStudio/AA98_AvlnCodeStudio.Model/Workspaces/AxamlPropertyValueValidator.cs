@@ -50,6 +50,8 @@ public static class AxamlPropertyValueValidator
     private static readonly string[] s_textTrimmings = ["None", "CharacterEllipsis", "WordEllipsis"];
     private static readonly string[] s_textWrappings = ["NoWrap", "Wrap", "WrapWithOverflow"];
     private static readonly string[] s_automationLiveSettings = ["Off", "Polite", "Assertive"];
+    private static readonly string[] s_automationHeadingLevels =
+        ["None", "Level1", "Level2", "Level3", "Level4", "Level5", "Level6", "Level7", "Level8", "Level9"];
     private static readonly string[] s_numberStyles = ["Any", "Currency", "Float", "Integer", "None", "Number"];
     private static readonly string[] s_wrapPanelItemsAlignments = ["Start", "Center", "End"];
     private static readonly string[] s_scrollBarVisibilities = ["Auto", "Disabled", "Hidden", "Visible"];
@@ -121,6 +123,7 @@ public static class AxamlPropertyValueValidator
                 "HorizontalAlignment" or "VerticalAlignment" => "Stretch",
                 "TextAlignment" when node.TypeName is "TextBlock" or "TextBox" => "Left",
                 "AutomationProperties.LiveSetting" when node.TypeName == "TextBlock" => "Off",
+                "AutomationProperties.HeadingLevel" when node.TypeName == "TextBlock" => "None",
                 "TextAlignment" when node.TypeName == "NumericUpDown" => "Start",
                 "TextTrimming" when node.TypeName == "TextBlock" => "None",
                 "TextDecorations" when node.TypeName == "TextBlock" => "None",
@@ -546,7 +549,7 @@ public static class AxamlPropertyValueValidator
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
             or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "DockPanel.Dock"
             or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode"
-            or "AutomationProperties.LiveSetting")
+            or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel")
         {
             string[] options = GetEditor(controlType, propertyName).Options;
             return options.Contains(value, StringComparer.OrdinalIgnoreCase)
@@ -707,7 +710,7 @@ public static class AxamlPropertyValueValidator
         if (propertyName is "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontStretch" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType" or "DockPanel.Dock"
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
             or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode"
-            or "AutomationProperties.LiveSetting")
+            or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel")
         {
             string[] options = propertyName switch
             {
@@ -739,6 +742,7 @@ public static class AxamlPropertyValueValidator
                 "TextTrimming" => s_textTrimmings,
                 "TextWrapping" => s_textWrappings,
                 "AutomationProperties.LiveSetting" => s_automationLiveSettings,
+                "AutomationProperties.HeadingLevel" => s_automationHeadingLevels,
                 "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility" => s_scrollBarVisibilities,
                 _ => [],
             };
@@ -811,6 +815,11 @@ public static class AxamlPropertyValueValidator
         if (propertyName == "AutomationProperties.LiveSetting" && node.HasUnsafeAutomationLiveSettingSource)
         {
             return "Qualified or property-element AutomationProperties.LiveSetting is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.HeadingLevel" && node.HasUnsafeAutomationHeadingLevelSource)
+        {
+            return "Qualified or property-element AutomationProperties.HeadingLevel is ambiguous and read-only.";
         }
 
         if (propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)
