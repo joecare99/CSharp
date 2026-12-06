@@ -2024,6 +2024,77 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void TextBlockAutomationHeadingLevel_IsLiteralEnumEditableAndAmbiguousSourcesStayInert()
+    {
+        AxamlPreviewService service = new();
+        const string literalMarkup =
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.HeadingLevel='Level2' />";
+        AxamlPreviewNode literal = service.Parse(literalMarkup);
+        AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(
+            literal,
+            "AutomationProperties.HeadingLevel");
+
+        Assert.IsFalse(descriptor.IsReadOnly);
+        Assert.AreEqual(AxamlPropertyEditorKind.Enum, descriptor.EditorKind);
+        Assert.AreEqual("Level2", descriptor.Value);
+        Assert.IsNull(descriptor.ValidationError);
+        CollectionAssert.AreEqual(
+            new[] { "None", "Level1", "Level2", "Level3", "Level4", "Level5", "Level6", "Level7", "Level8", "Level9" },
+            descriptor.Options.ToArray());
+        Assert.IsTrue(service.CanEditProperty(literal, "AutomationProperties.HeadingLevel"));
+        Assert.IsFalse(literal.RenderProperties.ContainsKey("AutomationProperties.HeadingLevel"));
+
+        foreach (string value in descriptor.Options)
+        {
+            Assert.IsNull(AxamlPropertyValueValidator.Validate(
+                "TextBlock",
+                "AutomationProperties.HeadingLevel",
+                value));
+        }
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBlock",
+            "AutomationProperties.HeadingLevel",
+            "Heading"));
+
+        string updated = service.UpdateAttribute(
+            literalMarkup,
+            literal,
+            "AutomationProperties.HeadingLevel",
+            "Level3");
+        StringAssert.Contains(updated, "AutomationProperties.HeadingLevel='Level3'");
+        Assert.AreEqual(
+            "Level3",
+            AxamlPropertyValueValidator.Describe(
+                service.Parse(updated),
+                "AutomationProperties.HeadingLevel").Value);
+
+        foreach (string expression in new[] { "{Binding Level}", "{StaticResource HeadingLevel}" })
+        {
+            AxamlPreviewNode bound = service.Parse(
+                $"<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.HeadingLevel='{expression}' />");
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+                bound,
+                "AutomationProperties.HeadingLevel").IsReadOnly,
+                expression);
+            Assert.IsFalse(bound.RenderProperties.ContainsKey("AutomationProperties.HeadingLevel"));
+        }
+
+        AxamlPreviewNode qualified = service.Parse(
+            "<TextBlock xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.HeadingLevel='Level1' av:AutomationProperties.HeadingLevel='Level2' />");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+            qualified,
+            "AutomationProperties.HeadingLevel").IsReadOnly);
+        Assert.IsFalse(qualified.RenderProperties.ContainsKey("AutomationProperties.HeadingLevel"));
+
+        AxamlPreviewNode propertyElement = service.Parse(
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.HeadingLevel='Level1'><TextBlock.AutomationProperties.HeadingLevel>Level2</TextBlock.AutomationProperties.HeadingLevel></TextBlock>");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+            propertyElement,
+            "AutomationProperties.HeadingLevel").IsReadOnly);
+        Assert.IsFalse(propertyElement.RenderProperties.ContainsKey("AutomationProperties.HeadingLevel"));
+    }
+
+    [TestMethod]
     public void TextBlockAutomationLiveSetting_IsLiteralEnumEditableAndAmbiguousSourcesStayInert()
     {
         AxamlPreviewService service = new();
