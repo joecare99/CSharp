@@ -654,3 +654,11 @@ not a pass.
   `rad-live-setting-20261202c\README.md`. This closes the Windows/net10 build
   and focused-test blocker only; Linux, physical accessibility and broader
   release acceptance remain open.
+
+- **HeadingLevel and post-change Windows/net10 suite (2026-12-06):** an
+  isolated SDK 11.0.100 run after adding
+  `TextBlock.AutomationProperties.HeadingLevel` passed 1,345 tests, failed 0,
+  and skipped 16 across seven assemblies. Existing NU1701 and net8/net9
+  target-support warnings remained visible. Console and TRX hashes are
+  recorded in `findings.md`. This validates the net10 source snapshot; it is
+  not a Linux, older-TFM, physical accessibility, or overall release pass.

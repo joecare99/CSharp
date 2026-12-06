@@ -296,6 +296,52 @@ patch was available in the checked package listing. This confirms that an
 arbitrary single-package downgrade is not an evidence-backed fix; no package
 or target-framework policy change was made.
 
+**RAD HeadingLevel increment (2026-12-06):** The real `AutomationPage.axaml`
+sample identifies `AutomationProperties.HeadingLevel` as a relevant
+accessibility metadata case. `TextBlock` now supports `None` and `Level1`
+through `Level9` as an enum editor; bindings, resources, qualified attributes,
+and property elements remain read-only. The inert preview omits the property.
+A focused test was added for literal editing, validation, undo/redo, bindings,
+qualified sources, and property elements. The Windows/net10 run passed 1/1;
+the test project's existing NU1701 and net8/net9 target-support warnings
+remain visible. The isolated test root was removed and its absence verified.
+An isolated WSL Ubuntu 26.04/net10 rerun with SDK 10.0.404 then passed the
+same focused test 1/1 and removed its native `/tmp` root. Existing NU1701 and
+net8/net9 target-support warnings remained visible. This is no physical
+accessibility, full-suite, or older-TFM acceptance.
+No Linux, physical screen-reader, or accessibility-layout acceptance was performed.
+
+**Linux/net10 suite follow-up (2026-12-06):** The complete Linux/net10 run
+ended with 1238 passed, 1 failed, and 19 skipped in the main test assembly,
+with 98 additional passed tests across the six smaller assemblies. The sole
+failure was `MainWindowViewModel_RejectsChangedBindingRequestDuringWorkspacePlanning`
+`Assert.IsFalse(apply.IsCompleted)`. An isolated Linux/net10 rerun of exactly
+that test passed 1/1. No product code was changed; the suite-only timing
+finding remains open pending a repeated full-suite pass.
+
+**Linux/net10 suite rerun (2026-12-06):** A repeated SDK 10.0.404 run passed
+**1,337 tests, failed 0, skipped 24** across seven assemblies. The main
+assembly passed 1239 with 19 skips; the six smaller assemblies passed 98 with
+5 skips. The previously observed binding-planning test passed in the rerun.
+The `/tmp` root was removed after the run. Existing NU1701 and net8/net9
+target-support warnings remain; this is not a physical accessibility,
+older-TFM, or release gate.
+
+**Windows/net10 full-suite follow-up (2026-12-06):** An isolated
+SDK 11.0.100 solution run after the HeadingLevel increment passed
+**1,345 tests, failed 0, skipped 16** across seven test assemblies.
+Console SHA-256:
+`b5dff0d78ef1c4e10c6bc50c298587f695ba85abac4f85717948cae2aab19467`;
+TRX SHA-256:
+`11df57e417d58b548dda88f807218b3bc4f98bc0ed2559afc6bd8fae8a5aff73`.
+The run retained 4 NU1701 lines and 2 net8/net9 target-support warnings;
+warnings were not suppressed. This is a complete net10 solution-test
+snapshot, not a Linux, net8/net9, physical accessibility, or release gate.
+Cleanup removed the suite's own result/log/artifact files but left 47
+`VBCSCompiler` cache entries under the dedicated root because removal was
+denied. No process command line referencing the root was allowed to establish
+ownership of the cache as its own process tree; no process was terminated.
+
 **Upstream testhost correlation check (2026-12-02):** The official open
 `dotnet/sdk` issue
 [#56850](https://github.com/dotnet/sdk/issues/56850) reports the same
