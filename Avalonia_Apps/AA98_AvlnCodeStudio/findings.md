@@ -327,6 +327,65 @@ The `/tmp` root was removed after the run. Existing NU1701 and net8/net9
 target-support warnings remain; this is not a physical accessibility,
 older-TFM, or release gate.
 
+**Windows post-AutomationView full-suite (2026-12-06):** A fresh isolated
+SDK 11.0.100 net10 solution run after the AccessibilityView/ControlTypeOverride
+increment passed **1,346 tests, failed 0, skipped 16** across seven assemblies.
+Console SHA-256:
+`ab96c4da09a49f00931918ccdfa34d0e4e86545414641f8301f399cd86b64848`;
+TRX SHA-256:
+`b51a7c4c5d03cc8e1e78af846c380af56bec5830eb9bd60fd9f24a2cef20b4ef`.
+Four NU1701 lines and two net8/net9 target-support warnings remained visible;
+no warning suppression was used. Cleanup left 47 VBCSCompiler cache entries
+under the dedicated root due denied removal; no process was terminated.
+
+**Automation AccessibilityView/ControlTypeOverride (2026-12-06):** Based on
+the real integration-test AXAML, `Border.AutomationProperties.AccessibilityView`
+and `AutomationProperties.ControlTypeOverride` for Border/TextBlock are now
+bounded enum literals. Supported values are the Avalonia accessibility view
+allowlist and control-type allowlist; bindings, resources, qualified attributes,
+and property elements remain read-only, and the properties are omitted from
+inert preview values. The Windows/net10 and WSL Ubuntu 26.04/net10 focused
+tests passed 1/1; Windows whitespace formatting passed. No physical
+screen-reader or accessibility-layout acceptance was performed.
+
+**AutomationId increment (2026-12-06):** The real integration-test AXAML
+case `TextBlockWithNameAndAutomationId` is now editable as a bounded literal
+`AutomationProperties.AutomationId` on TextBlock. IDs are limited to 256
+characters without control characters; bindings, resources, markup expressions,
+qualified attributes, and property elements remain read-only and the inert
+preview omits the value. Windows/net10 and WSL Ubuntu 26.04/net10 focused
+tests passed 1/1; Windows whitespace formatting passed. Existing dependency
+and target-support warnings remained visible. No physical accessibility
+acceptance was performed.
+
+**LabeledBy increment (2026-12-06):** The real integration-test
+`TextBox.AutomationProperties.LabeledBy="{Binding #TextBlockAsLabel}"` case
+is now explicitly read-only. The designer does not resolve element names or
+execute the reference binding, and the property is omitted from the inert
+preview. Windows/net10 and WSL Ubuntu 26.04/net10 focused tests passed 1/1;
+Windows whitespace formatting passed. Existing dependency and target-support
+warnings remained visible. No physical accessibility acceptance was performed.
+
+**Accessibility sample survey (2026-12-06):** The integration-test Automation,
+Gesture and Pointer pages plus the credential dialog/provider views were
+checked for static `AutomationProperties.*` uses. AutomationId, LabeledBy,
+HeadingLevel, LiveSetting, Name, HelpText, AccessibilityView and
+ControlTypeOverride are covered or intentionally read-only/inert. Remaining
+Name uses in the MainWindow are ViewModel-bound and remain protected.
+No additional concrete static Accessibility capability was identified.
+
+**Test Explorer focused verification (2026-12-06):** Windows/net10
+`DotNetTestExecutionServiceTests` plus `VSTestRunResultTests` passed 61 tests
+with 1 platform/case-variant skip and 0 failures. Existing NU1701 and
+net8/net9 target-support warnings remained visible. Cleanup left 14
+denied/locked entries under the dedicated root; no process was terminated.
+
+**Linux Test Explorer focused verification (2026-12-06):** WSL Ubuntu
+26.04/net10 passed `DotNetTestExecutionServiceTests` 13/13 and
+`VSTestRunResultTests` 48/49 with 1 platform/case-variant skip and 0 failures.
+Both native `/tmp` roots were removed. Existing NU1701 and net8/net9
+target-support warnings remained visible.
+
 **Windows/net10 full-suite follow-up (2026-12-06):** An isolated
 SDK 11.0.100 solution run after the HeadingLevel increment passed
 **1,345 tests, failed 0, skipped 16** across seven test assemblies.

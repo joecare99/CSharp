@@ -662,3 +662,9 @@ not a pass.
   target-support warnings remained visible. Console and TRX hashes are
   recorded in `findings.md`. This validates the net10 source snapshot; it is
   not a Linux, older-TFM, physical accessibility, or overall release pass.
+
+- **AutomationView post-change Windows/net10 suite (2026-12-06):** after
+  adding Border AccessibilityView and Border/TextBlock ControlTypeOverride,
+  the isolated SDK 11.0.100 net10 run passed 1,346 tests, failed 0, and skipped
+  16 across seven assemblies. Console and TRX hashes are recorded in
+  `findings.md`; NU1701 and net8/net9 target-support warnings remained visible.
