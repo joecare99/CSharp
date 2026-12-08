@@ -2024,6 +2024,124 @@ public sealed class AxamlPreviewServiceTests
     }
 
     [TestMethod]
+    public void TextBoxLabeledBy_IsReferenceOnlyAndInert()
+    {
+        AxamlPreviewService service = new();
+        const string markup =
+            "<TextBox xmlns='https://github.com/avaloniaui' AutomationProperties.LabeledBy='{Binding #TextBlockAsLabel}' />";
+        AxamlPreviewNode node = service.Parse(markup);
+        AxamlPropertyDescriptor descriptor = AxamlPropertyValueValidator.Describe(
+            node,
+            "AutomationProperties.LabeledBy");
+
+        Assert.IsTrue(descriptor.IsReadOnly);
+        StringAssert.Contains(descriptor.ReadOnlyReason!, "reference relationship");
+        Assert.IsFalse(service.CanEditProperty(node, "AutomationProperties.LabeledBy"));
+        Assert.IsFalse(node.RenderProperties.ContainsKey("AutomationProperties.LabeledBy"));
+
+        AxamlPreviewNode qualified = service.Parse(
+            "<TextBox xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.LabeledBy='{Binding #First}' av:AutomationProperties.LabeledBy='{Binding #Second}' />");
+        Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+            qualified,
+            "AutomationProperties.LabeledBy").IsReadOnly);
+        Assert.IsFalse(service.CanEditProperty(qualified, "AutomationProperties.LabeledBy"));
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            service.UpdateAttribute(
+                markup,
+                node,
+                "AutomationProperties.LabeledBy",
+                "{Binding #Other}"));
+    }
+
+    [TestMethod]
+    public void TextBlockAutomationId_IsLiteralEditableAndAmbiguousSourcesStayInert()
+    {
+        AxamlPreviewService service = new();
+        const string markup =
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.AutomationId='TextBlockWithNameAndAutomationId' Text='Header' />";
+        AxamlPreviewNode literal = service.Parse(markup);
+        Assert.IsTrue(service.CanEditProperty(literal, "AutomationProperties.AutomationId"));
+        Assert.IsNull(AxamlPropertyValueValidator.Validate(
+            "TextBlock", "AutomationProperties.AutomationId", "TextBlockWithNameAndAutomationId"));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBlock", "AutomationProperties.AutomationId", "{Binding AutomationId}"));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "TextBlock", "AutomationProperties.AutomationId", new string('x', 257)));
+        Assert.IsFalse(literal.RenderProperties.ContainsKey("AutomationProperties.AutomationId"));
+
+        string updated = service.UpdateAttribute(
+            markup,
+            literal,
+            "AutomationProperties.AutomationId",
+            "UpdatedAutomationId");
+        StringAssert.Contains(updated, "AutomationProperties.AutomationId='UpdatedAutomationId'");
+
+        foreach (string ambiguous in new[]
+        {
+            "<TextBlock xmlns='https://github.com/avaloniaui' xmlns:av='https://github.com/avaloniaui' AutomationProperties.AutomationId='First' av:AutomationProperties.AutomationId='Second' />",
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.AutomationId='First'><TextBlock.AutomationProperties.AutomationId>Second</TextBlock.AutomationProperties.AutomationId></TextBlock>",
+        })
+        {
+            AxamlPreviewNode node = service.Parse(ambiguous);
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(
+                node,
+                "AutomationProperties.AutomationId").IsReadOnly);
+            Assert.IsFalse(service.CanEditProperty(node, "AutomationProperties.AutomationId"));
+        }
+    }
+
+    [TestMethod]
+    public void AutomationAccessibilityViewAndControlTypeOverride_AreLiteralEnumsWithSourceGuards()
+    {
+        AxamlPreviewService service = new();
+
+        AxamlPreviewNode border = service.Parse(
+            "<Border xmlns='https://github.com/avaloniaui' AutomationProperties.AccessibilityView='Content' AutomationProperties.ControlTypeOverride='Image' />");
+        Assert.IsTrue(service.CanEditProperty(border, "AutomationProperties.AccessibilityView"));
+        Assert.IsTrue(service.CanEditProperty(border, "AutomationProperties.ControlTypeOverride"));
+        Assert.AreEqual(AxamlPropertyEditorKind.Enum,
+            AxamlPropertyValueValidator.Describe(border, "AutomationProperties.AccessibilityView").EditorKind);
+        Assert.AreEqual(AxamlPropertyEditorKind.Enum,
+            AxamlPropertyValueValidator.Describe(border, "AutomationProperties.ControlTypeOverride").EditorKind);
+        Assert.IsNull(AxamlPropertyValueValidator.Validate(
+            "Border", "AutomationProperties.AccessibilityView", "Control"));
+        Assert.IsNull(AxamlPropertyValueValidator.Validate(
+            "Border", "AutomationProperties.ControlTypeOverride", "Image"));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "Border", "AutomationProperties.AccessibilityView", "Visible"));
+        Assert.IsNotNull(AxamlPropertyValueValidator.Validate(
+            "Border", "AutomationProperties.ControlTypeOverride", "CustomElement"));
+        Assert.IsFalse(border.RenderProperties.ContainsKey("AutomationProperties.AccessibilityView"));
+        Assert.IsFalse(border.RenderProperties.ContainsKey("AutomationProperties.ControlTypeOverride"));
+
+        AxamlPreviewNode textBlock = service.Parse(
+            "<TextBlock xmlns='https://github.com/avaloniaui' AutomationProperties.ControlTypeOverride='Header' AutomationProperties.HeadingLevel='Level1' />");
+        Assert.IsTrue(service.CanEditProperty(textBlock, "AutomationProperties.ControlTypeOverride"));
+        Assert.IsNull(AxamlPropertyValueValidator.Validate(
+            "TextBlock", "AutomationProperties.ControlTypeOverride", "Header"));
+
+        foreach (string propertyName in new[] {
+            "AutomationProperties.AccessibilityView",
+            "AutomationProperties.ControlTypeOverride",
+        })
+        {
+            string controlType = propertyName == "AutomationProperties.AccessibilityView" ? "Border" : "Border";
+            string expression = "{Binding Access}";
+            AxamlPreviewNode bound = service.Parse(
+                $"<{controlType} xmlns='https://github.com/avaloniaui' {propertyName}='{expression}' />");
+            Assert.IsTrue(AxamlPropertyValueValidator.Describe(bound, propertyName).IsReadOnly);
+            Assert.IsFalse(bound.RenderProperties.ContainsKey(propertyName));
+        }
+
+        string updated = service.UpdateAttribute(
+            "<Border xmlns='https://github.com/avaloniaui' AutomationProperties.AccessibilityView='Content' AutomationProperties.ControlTypeOverride='Image' />",
+            border,
+            "AutomationProperties.ControlTypeOverride",
+            "Header");
+        StringAssert.Contains(updated, "AutomationProperties.ControlTypeOverride='Header'");
+    }
+
+    [TestMethod]
     public void TextBlockAutomationHeadingLevel_IsLiteralEnumEditableAndAmbiguousSourcesStayInert()
     {
         AxamlPreviewService service = new();
