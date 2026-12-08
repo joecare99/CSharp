@@ -668,3 +668,14 @@ not a pass.
   the isolated SDK 11.0.100 net10 run passed 1,346 tests, failed 0, and skipped
   16 across seven assemblies. Console and TRX hashes are recorded in
   `findings.md`; NU1701 and net8/net9 target-support warnings remained visible.
+- **Windows/net10 suite follow-up (2026-12-08):** an isolated SDK 11.0.100
+  run completed with 1,347 passed, 1 failed, and 16 skipped across seven
+  assemblies. The sole failure was a stale `AxamlDesignerViewModelTests`
+  expectation after `AutomationProperties.LabeledBy` had already been added
+  to the capability list. Updating that test expectation only made the exact
+  test pass 1/1; its full class passed 155/155. The solution suite was not
+  rerun after the correction, so the recorded full run remains failed rather
+  than a pass. Four NU1701 and two net8/net9 target-support warnings were
+  visible without suppression. The TRX file was overwritten per project and
+  is not a cumulative suite report. Linux, older-TFM testhosts, physical
+  accessibility, and overall release acceptance remain open.

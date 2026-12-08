@@ -1706,3 +1706,20 @@ were 260/262 characters, but a long-path cause remains unproven because the
 package root and other conditions differed. Existing NU1701/DI warnings
 remain visible, and net8/net9 test hosts were not tested. Evidence:
 `tools\ReleaseAcceptance\sdk10-short-path-20261204\README.md`.
+
+**Windows/net10 full-suite follow-up (2026-12-08):** The isolated SDK
+11.0.100 solution run completed across seven test assemblies with **1,347
+passed, 1 failed, and 16 skipped** (exit 1). The main assembly reported
+1,248 passed, 1 failed, and 12 skipped in 20m57s; the six smaller assemblies
+reported 99 passed and 4 skipped combined. The sole failure,
+`DesignerViewModel_ReportsCapabilitiesForSupportedAndUnknownControls`, had
+an outdated expected capability list that omitted the already-supported
+`AutomationProperties.LabeledBy`; the actual capability text included it.
+The test expectation was updated only. The exact test then passed **1/1**,
+and the complete `AxamlDesignerViewModelTests` class passed **155/155** on
+Windows/net10. The full solution was not rerun after this test-only correction,
+so this run is not a full-suite pass. Four NU1701 lines and two net8/net9
+framework-support notices remained unsuppressed; no compiler warnings were
+reported. The final TRX was overwritten by the solution runner and is not a
+cumulative report. Linux, physical accessibility, older-TFM testhost, and
+overall release gates remain separate.
