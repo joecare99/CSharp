@@ -134,6 +134,10 @@ public sealed class AxamlPreviewService
             && !(propertyName == "AutomationProperties.Name" && node.HasUnsafeAutomationNameSource)
             && !(propertyName == "AutomationProperties.LiveSetting" && node.HasUnsafeAutomationLiveSettingSource)
             && !(propertyName == "AutomationProperties.HeadingLevel" && node.HasUnsafeAutomationHeadingLevelSource)
+            && !(propertyName == "AutomationProperties.AccessibilityView" && node.HasUnsafeAutomationAccessibilityViewSource)
+            && !(propertyName == "AutomationProperties.ControlTypeOverride" && node.HasUnsafeAutomationControlTypeOverrideSource)
+            && !(propertyName == "AutomationProperties.AutomationId" && node.HasUnsafeAutomationIdSource)
+            && !(propertyName == "AutomationProperties.LabeledBy")
             && !(node.TypeName == "RepeatButton" && propertyName == "Content" && node.HasChildElements)
             && !(propertyName == "TextWrapping" && node.HasUnsafeTextWrappingSource)
             && !(propertyName == "TextTrimming" && node.HasUnsafeTextTrimmingSource)
@@ -189,7 +193,7 @@ public sealed class AxamlPreviewService
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
         ArgumentNullException.ThrowIfNull(value);
 
-        if (propertyName is "AutomationProperties.HelpText" or "AutomationProperties.Name" or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel"
+        if (propertyName is "AutomationProperties.HelpText" or "AutomationProperties.Name" or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel" or "AutomationProperties.AccessibilityView" or "AutomationProperties.ControlTypeOverride" or "AutomationProperties.AutomationId"
             && AxamlPropertyValueValidator.Validate(node.TypeName, propertyName, value) is { } validationError)
         {
             throw new InvalidOperationException($"The '{propertyName}' value is invalid: {validationError}");
@@ -1963,6 +1967,10 @@ public sealed class AxamlPreviewService
             HasUnsafeAutomationHelpTextSource = node.HasUnsafeAutomationHelpTextSource,
             HasUnsafeAutomationLiveSettingSource = node.HasUnsafeAutomationLiveSettingSource,
             HasUnsafeAutomationHeadingLevelSource = node.HasUnsafeAutomationHeadingLevelSource,
+            HasUnsafeAutomationAccessibilityViewSource = node.HasUnsafeAutomationAccessibilityViewSource,
+            HasUnsafeAutomationControlTypeOverrideSource = node.HasUnsafeAutomationControlTypeOverrideSource,
+            HasUnsafeAutomationIdSource = node.HasUnsafeAutomationIdSource,
+            HasUnsafeAutomationLabeledBySource = node.HasUnsafeAutomationLabeledBySource,
             HasInlineText = node.HasInlineText,
             HasChildElements = node.HasChildElements,
             CanAppendChildren = false,
@@ -2456,6 +2464,41 @@ public sealed class AxamlPreviewService
                     child.Name.LocalName == "AutomationProperties.HeadingLevel"
                     || child.Name.LocalName.EndsWith(".AutomationProperties.HeadingLevel", StringComparison.Ordinal)));
         previewProperties.Remove("AutomationProperties.HeadingLevel");
+        bool unsafeAutomationAccessibilityViewSource = typeName == "Border"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.AccessibilityView"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.AccessibilityView", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "AutomationProperties.AccessibilityView"))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.AccessibilityView"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.AccessibilityView", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.AccessibilityView");
+        bool unsafeAutomationControlTypeOverrideSource = typeName is "Border" or "TextBlock"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.ControlTypeOverride"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.ControlTypeOverride", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "AutomationProperties.ControlTypeOverride"))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.ControlTypeOverride"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.ControlTypeOverride", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.ControlTypeOverride");
+        bool unsafeAutomationIdSource = typeName == "TextBlock"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.AutomationId"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.AutomationId", StringComparison.Ordinal))
+                    && (attribute.Name.Namespace != XNamespace.None || attribute.Name.LocalName != "AutomationProperties.AutomationId"))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.AutomationId"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.AutomationId", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.AutomationId");
+        bool unsafeAutomationLabeledBySource = typeName == "TextBox"
+            && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
+                    && (attribute.Name.LocalName == "AutomationProperties.LabeledBy"
+                        || attribute.Name.LocalName.EndsWith(".AutomationProperties.LabeledBy", StringComparison.Ordinal)))
+                || element.Elements().Any(static child =>
+                    child.Name.LocalName == "AutomationProperties.LabeledBy"
+                    || child.Name.LocalName.EndsWith(".AutomationProperties.LabeledBy", StringComparison.Ordinal)));
+        previewProperties.Remove("AutomationProperties.LabeledBy");
         bool unsafeTextWrapping = typeName is "TextBlock" or "TextBox"
             && (element.Attributes().Any(static attribute => !attribute.IsNamespaceDeclaration
                     && (attribute.Name.LocalName == "TextWrapping" || attribute.Name.LocalName.EndsWith(".TextWrapping", StringComparison.Ordinal))
@@ -2617,6 +2660,10 @@ public sealed class AxamlPreviewService
             HasUnsafeAutomationNameSource = unsafeAutomationNameSource,
             HasUnsafeAutomationLiveSettingSource = unsafeAutomationLiveSettingSource,
             HasUnsafeAutomationHeadingLevelSource = unsafeAutomationHeadingLevelSource,
+            HasUnsafeAutomationAccessibilityViewSource = unsafeAutomationAccessibilityViewSource,
+            HasUnsafeAutomationControlTypeOverrideSource = unsafeAutomationControlTypeOverrideSource,
+            HasUnsafeAutomationIdSource = unsafeAutomationIdSource,
+            HasUnsafeAutomationLabeledBySource = unsafeAutomationLabeledBySource,
             HasInlineText = element.Nodes().OfType<XText>().Any(static value => !string.IsNullOrWhiteSpace(value.Value)),
             HasChildElements = element.HasElements,
             CanAppendChildren = canAppendChildren,

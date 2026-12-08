@@ -52,6 +52,10 @@ public static class AxamlPropertyValueValidator
     private static readonly string[] s_automationLiveSettings = ["Off", "Polite", "Assertive"];
     private static readonly string[] s_automationHeadingLevels =
         ["None", "Level1", "Level2", "Level3", "Level4", "Level5", "Level6", "Level7", "Level8", "Level9"];
+    private static readonly string[] s_automationAccessibilityViews =
+        ["Default", "Raw", "Control", "Content"];
+    private static readonly string[] s_automationControlTypes =
+        ["None", "Button", "Calendar", "CheckBox", "ComboBox", "Custom", "DataGrid", "DataItem", "Document", "Edit", "Group", "Header", "HeaderItem", "Hyperlink", "Image", "List", "ListItem", "Menu", "MenuBar", "MenuItem", "Pane", "ProgressBar", "RadioButton", "ScrollBar", "Separator", "Slider", "Spinner", "SplitButton", "Tab", "TabItem", "Text", "Thumb", "TitleBar", "ToolBar", "ToolTip", "Tree", "TreeItem", "Window"];
     private static readonly string[] s_numberStyles = ["Any", "Currency", "Float", "Integer", "None", "Number"];
     private static readonly string[] s_wrapPanelItemsAlignments = ["Start", "Center", "End"];
     private static readonly string[] s_scrollBarVisibilities = ["Auto", "Disabled", "Hidden", "Visible"];
@@ -124,6 +128,8 @@ public static class AxamlPropertyValueValidator
                 "TextAlignment" when node.TypeName is "TextBlock" or "TextBox" => "Left",
                 "AutomationProperties.LiveSetting" when node.TypeName == "TextBlock" => "Off",
                 "AutomationProperties.HeadingLevel" when node.TypeName == "TextBlock" => "None",
+                "AutomationProperties.AccessibilityView" when node.TypeName == "Border" => "Default",
+                "AutomationProperties.ControlTypeOverride" when node.TypeName is "Border" or "TextBlock" => "None",
                 "TextAlignment" when node.TypeName == "NumericUpDown" => "Start",
                 "TextTrimming" when node.TypeName == "TextBlock" => "None",
                 "TextDecorations" when node.TypeName == "TextBlock" => "None",
@@ -338,7 +344,8 @@ public static class AxamlPropertyValueValidator
         }
 
         if (controlType == "TextBox" && propertyName == "AutomationProperties.HelpText"
-            || controlType is "TextBox" or "ComboBox" or "Button" && propertyName == "AutomationProperties.Name")
+            || controlType is "TextBox" or "ComboBox" or "Button" && propertyName == "AutomationProperties.Name"
+            || controlType == "TextBlock" && propertyName == "AutomationProperties.AutomationId")
         {
             return value.Length <= 256 && !value.Any(char.IsControl)
                 ? null
@@ -549,7 +556,8 @@ public static class AxamlPropertyValueValidator
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
             or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "DockPanel.Dock"
             or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode"
-            or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel")
+            or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel"
+            or "AutomationProperties.AccessibilityView" or "AutomationProperties.ControlTypeOverride")
         {
             string[] options = GetEditor(controlType, propertyName).Options;
             return options.Contains(value, StringComparer.OrdinalIgnoreCase)
@@ -710,7 +718,8 @@ public static class AxamlPropertyValueValidator
         if (propertyName is "Orientation" or "TickPlacement" or "ButtonSpinnerLocation" or "ParsingNumberStyle" or "ItemsAlignment" or "HorizontalAlignment" or "VerticalAlignment" or "HorizontalContentAlignment" or "VerticalContentAlignment" or "FlowDirection" or "FontStyle" or "FontStretch" or "FontWeight" or "Stretch" or "StretchDirection" or "ClockIdentifier" or "ColorModel" or "FilterMode" or "ToggleType" or "DockPanel.Dock"
             or "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility"
             or "TextAlignment" or "TextDecorations" or "TextTrimming" or "TextWrapping" or "FirstDayOfWeek" or "SelectionMode" or "DisplayMode"
-            or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel")
+            or "AutomationProperties.LiveSetting" or "AutomationProperties.HeadingLevel"
+            or "AutomationProperties.AccessibilityView" or "AutomationProperties.ControlTypeOverride")
         {
             string[] options = propertyName switch
             {
@@ -743,6 +752,8 @@ public static class AxamlPropertyValueValidator
                 "TextWrapping" => s_textWrappings,
                 "AutomationProperties.LiveSetting" => s_automationLiveSettings,
                 "AutomationProperties.HeadingLevel" => s_automationHeadingLevels,
+                "AutomationProperties.AccessibilityView" => s_automationAccessibilityViews,
+                "AutomationProperties.ControlTypeOverride" => s_automationControlTypes,
                 "HorizontalScrollBarVisibility" or "VerticalScrollBarVisibility" => s_scrollBarVisibilities,
                 _ => [],
             };
@@ -820,6 +831,26 @@ public static class AxamlPropertyValueValidator
         if (propertyName == "AutomationProperties.HeadingLevel" && node.HasUnsafeAutomationHeadingLevelSource)
         {
             return "Qualified or property-element AutomationProperties.HeadingLevel is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.AccessibilityView" && node.HasUnsafeAutomationAccessibilityViewSource)
+        {
+            return "Qualified or property-element AutomationProperties.AccessibilityView is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.ControlTypeOverride" && node.HasUnsafeAutomationControlTypeOverrideSource)
+        {
+            return "Qualified or property-element AutomationProperties.ControlTypeOverride is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.AutomationId" && node.HasUnsafeAutomationIdSource)
+        {
+            return "Qualified or property-element AutomationProperties.AutomationId is ambiguous and read-only.";
+        }
+
+        if (propertyName == "AutomationProperties.LabeledBy")
+        {
+            return "AutomationProperties.LabeledBy is a reference relationship and remains read-only.";
         }
 
         if (propertyName == "FontStretch" && node.HasUnsafeFontStretchSource)
