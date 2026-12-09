@@ -1723,3 +1723,24 @@ framework-support notices remained unsuppressed; no compiler warnings were
 reported. The final TRX was overwritten by the solution runner and is not a
 cumulative report. Linux, physical accessibility, older-TFM testhost, and
 overall release gates remain separate.
+
+**Post-correction Windows/net10 full solution suite (2026-12-09):** The
+unfiltered solution test run completed with SDK 11.0.100 and the isolated
+wrapper: **1,348 passed, 0 failed, 16 skipped** across all seven solution test
+assemblies (1,364 total), exit 0. Per-project results were Base.Profiling
+9/0/0, Config.Secrets 21/0/4, Base.AI 12/0/0, Decompilation 21/0/0,
+Terminal.Host 15/0/0, Editor 21/0/0, and the main test assembly 1,249/0/12
+(passed/failed/skipped). This rerun includes the corrected
+`AutomationProperties.LabeledBy` capability expectation and supersedes the
+previous failed Windows suite result for the current working-copy state.
+Four NU1701 lines and two net8/net9 framework-support warning lines remained
+visible and unsuppressed; no compiler-warning lines were reported. The
+isolated test/artifact root was used with normal restore. The 4.2 GB of test
+artifacts and console transcript were removed, but cleanup could not remove
+one VBCSCompiler analyzer-resource DLL (access denied); about 8.4 MB of
+compiler cache remains in that isolated temp root. The compiler servers were
+left running to avoid interrupting potentially shared work. No immutable
+whole-repository input manifest was captured, so this is evidence for the
+run, not a claim that every external input remained unchanged throughout it.
+Linux, older-TFM testhost, physical accessibility, and overall release gates
+remain separate.
