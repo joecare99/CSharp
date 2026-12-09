@@ -679,3 +679,16 @@ not a pass.
   visible without suppression. The TRX file was overwritten per project and
   is not a cumulative suite report. Linux, older-TFM testhosts, physical
   accessibility, and overall release acceptance remain open.
+- **Post-correction Windows/net10 suite (2026-12-09):** the unfiltered
+  isolated solution run with SDK 11.0.100 passed **1,348, failed 0, skipped
+  16** across all seven test assemblies (exit 0). The main assembly passed
+  1,249 and skipped 12; the six smaller assemblies together passed 99 and
+  skipped 4. This run includes the corrected stale capability expectation.
+  Four NU1701 lines and two net8/net9 framework-support warnings remained
+  unsuppressed; no compiler-warning lines were reported. The 4.2 GB of test
+  artifacts and console transcript were removed, but about 8.4 MB of
+  VBCSCompiler cache remains because one analyzer-resource DLL could not be
+  removed while compiler servers may still use it; those servers were left
+  running. No immutable whole-repository input manifest was captured. This is
+  Windows/net10 suite evidence only, not Linux, older-TFM, physical
+  accessibility, or overall release approval.
