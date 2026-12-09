@@ -44,8 +44,8 @@
 
 
   <ItemGroup>
-    <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
-    <PackageVersion Update="System.CommandLine" Version="3.0.0" />
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <PackageVersion Update="System.CommandLine" Version="3.0.1" />
   </ItemGroup>
 
 </Project>
