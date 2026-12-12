@@ -23,7 +23,7 @@
 	  <EmbeddedResource Include="Database1.mdf" />
 	</ItemGroup>
 	<ItemGroup>
-	  <PackageReference Include="System.Data.OleDb" Version="11.0.0" />
+	  <PackageReference Include="System.Data.OleDb" Version="11.0.1" />
 	</ItemGroup>
 	<ItemGroup>
 	  <Compile Update="Resource\DataSet1.Designer.cs">
