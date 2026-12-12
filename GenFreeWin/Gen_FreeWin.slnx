@@ -154,12 +154,12 @@
       <BuildDependency Project="../CSharpBible/Libraries/MVVM_BaseLibTests/MVVM_BaseLibTests.csproj" />
     </Project>
     <Project Path="GenFreeWinVm2/GenFreeWinVm2.csproj" />
-    <Project Path="VBUnObfusicator.Cli/VBUnObfusicator.Cli.csproj" />
     <Project Path="GPUpd1/GPUpd1.csproj" />
     <Project Path="MapDemo/MapDemo.csproj" />
     <Project Path="PlaceAuthorityConsoleDemo/PlaceAuthorityConsoleDemo.csproj" />
     <Project Path="PlaceAuthorityDemo/PlaceAuthorityDemo.csproj" />
     <Project Path="ResExtractor/ResExtractor.csproj" />
+    <Project Path="VBUnObfusicator.Cli/VBUnObfusicator.Cli.csproj" />
   </Folder>
   <Folder Name="/GenSecure/">
     <Project Path="GenSecure.Contracts/GenSecure.Contracts.csproj" />
@@ -239,6 +239,10 @@
   </Folder>
   <Folder Name="/WinAhnen/">
     <File Path="../WinAhnenNew/WinAhnen.props" />
+    <Project Path="../WinAhnenNew/AhnenWin52Backup/AhnWin52Backup.Cli/AhnWin52Backup.Cli.csproj" />
+    <Project Path="../WinAhnenNew/AhnenWin52Backup/AhnWin52Backup.Core/AhnWin52Backup.Core.csproj" />
+    <Project Path="../WinAhnenNew/AhnenWin52Backup/AhnWin52Backup.Tests/AhnWin52Backup.Tests.csproj" />
+    <Project Path="../WinAhnenNew/AhnenWin52Backup/DBParadox/DBParadox.csproj" />
     <Project Path="../WinAhnenNew/AvlnAhnenNew/AvlnAhnenNew.csproj" />
     <Project Path="../WinAhnenNew/BaseGenClasses/BaseGenClasses.csproj" />
     <Project Path="../WinAhnenNew/BaseGenClassesTests/BaseGenClassesTests.csproj" />
