@@ -12,6 +12,6 @@
     <PackageVersion Include="Microsoft.NET.StringTools" Version="18.12.2" />
     <PackageVersion Include="Microsoft.TestPlatform.TranslationLayer" Version="18.13.0" />
     <PackageVersion Include="Microsoft.Testing.Platform.ServerMode.Client.Sources" Version="2.5.3" />
-    <PackageVersion Include="ICSharpCode.Decompiler" Version="11.2.0.10050" />
+    <PackageVersion Include="ICSharpCode.Decompiler" Version="11.3.0.10298" />
   </ItemGroup>
 </Project>
