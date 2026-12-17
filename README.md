@@ -23,3 +23,4 @@ Nachfolgend finden Sie Verlinkungen auf die nächste Verzeichnis-Ebene:
 ## Lizenz
 
 Diese Repository wird unter der [MIT Lizenz](./LICENSE) veröffentlicht.
+Teile stehen jedoch unter [LGPL v2+ Lizenz](./LICENCE2)
