@@ -22,4 +22,4 @@ Nachfolgend finden Sie Verlinkungen auf die nächste Verzeichnis-Ebene:
 
 ## Lizenz
 
-Diese Repository wird unter der [LGPL 2.1 Lizenz](./LICENSE)
+Diese Repository wird unter der [LGPL 2.1 Lizenz+](./LICENSE) veröffentlicht
